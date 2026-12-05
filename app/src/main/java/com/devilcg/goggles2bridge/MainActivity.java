@@ -36,7 +36,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private UsbManager usb;
     private TextView log, stats, clock;
     private Button startButton, sourceButton, sizeButton;
-    private boolean hd720;          // 1280x720: fewer pixels, so fewer blocks on fast motion at the same frame size
+    private boolean hd720 = true;   // 1280x720 (default): Goggles 2 shows it, and fast motion has no blocks, unlike 1080p
     private static final String[] SOURCES = {"Test picture", "Back camera", "Front camera"};
     private int source;
     private Bridge bridge;
