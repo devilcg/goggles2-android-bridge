@@ -10,10 +10,25 @@ android {
         applicationId 'com.devilcg.goggles2bridge'
         minSdk 30           // MediaFormat.KEY_LATENCY needs Android 11
         targetSdk 35
-        versionCode 6
-        versionName '0.6.0'
+        versionCode 7
+        versionName '0.6.1'
         // the native libraries (UVC driver, OpenCV) are for phones: keep the APK small
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+
+    // Release APKs from CI are signed with one fixed key kept as GitHub secrets (SIGNING_KEYSTORE_B64 and
+    // SIGNING_PASSWORD, decoded by the workflow), so a new release installs over the previous one. Without them
+    // (local builds, forks) the usual debug key is used.
+    def ks = System.getenv('SIGNING_KEYSTORE')
+    if (ks && file(ks).exists()) {
+        signingConfigs {
+            debug {
+                storeFile file(ks)
+                storePassword System.getenv('SIGNING_PASSWORD')
+                keyAlias System.getenv('SIGNING_ALIAS') ?: 'goggles2bridge'
+                keyPassword System.getenv('SIGNING_PASSWORD')
+            }
+        }
     }
 
     packaging {

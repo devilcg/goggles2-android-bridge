@@ -23,6 +23,7 @@ Goggles 3는 지원하지 않는다.
 ## 빠른 시작
 
 1. [Releases](https://github.com/devilcg/goggles2-android-bridge/releases/latest)에서 **APK 다운로드**
+   (v0.6.1부터 서명 키가 고정돼서 새 버전이 그대로 덮어 설치된다. 그 전 버전이 있으면 한 번만 지우고 설치)
    (`goggles2-bridge-*.apk`) → 폰에서 열고 "출처를 알 수 없는 앱 설치" 허용. 안드로이드 11 이상.
 2. **연결**:
    ```

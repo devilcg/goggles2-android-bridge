@@ -20,8 +20,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # the fixed signing key (repository secrets); without it the build falls back to a debug key
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No SIGNING_KEYSTORE_B64 secret: this APK is signed with a throw-away debug key and will not update an installed release."
+          fi
       # the runner image already has the Android SDK (ANDROID_HOME); AGP fetches platform 35 if missing
       - name: Tests and APK
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: ./gradlew --no-daemon test assembleDebug
       - name: Version
         id: v
