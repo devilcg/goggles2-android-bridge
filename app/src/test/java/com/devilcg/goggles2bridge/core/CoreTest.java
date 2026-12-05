@@ -143,6 +143,13 @@ public class CoreTest {
         for (double t : new double[]{0, 11, 22, 33}) assertEquals(FrameGuard.Verdict.DROP_OVERSIZE, far.check(idrBig, t));
         assertEquals(56_000, FrameGuard.MAX_FRAME_BYTES);
         assertEquals(FrameGuard.Verdict.SEND, new FrameGuard().check(au(5, 56_000), 0));
+        // while waiting for a keyframe, a big P-frame is skipped, not counted as a drop (Fold4 run: two drops 0.1 s apart)
+        FrameGuard w = new FrameGuard();
+        assertEquals(FrameGuard.Verdict.DROP_OVERSIZE, w.check(idrBig, 0));
+        assertEquals(FrameGuard.Verdict.DROP_WAITING_FOR_KEYFRAME, w.check(au(1, 60_000), 0.1));
+        assertEquals(FrameGuard.Verdict.DROP_WAITING_FOR_KEYFRAME, w.check(au(1, 60_000), 0.2));
+        assertEquals(FrameGuard.Verdict.SEND, w.check(idrSmall, 1));
+        assertEquals(1, w.dropped);
     }
 
     @Test public void configIsPutInFrontOfKeyframesOnly() {

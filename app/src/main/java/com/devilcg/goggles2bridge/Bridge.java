@@ -24,9 +24,11 @@ final class Bridge implements PatternEncoder.Sink {
     private final GogglesLink link;
     private final Listener ui;
     private final int fps;
-    /** Encoder settings tried in order when keyframes come out over the cap: bitrate (bps), lowest keyframe QP.
-     *  Galaxy Z Fold4 (c2.qti.avc.encoder) at 8 Mbps / no QP floor gave keyframes of 58-68 KB on the test picture. */
-    static final int[][] LADDER = {{6_000_000, 30}, {5_000_000, 34}, {4_000_000, 38}, {3_000_000, 42}};
+    /** Encoder settings tried in order when a frame comes out over the cap: bitrate (bps), lowest QP of every frame.
+     *  Galaxy Z Fold4 (c2.qti.avc.encoder): 8 Mbps / no floor gave keyframes of 58-68 KB; a keyframe-only floor
+     *  still let P-frames reach 53-60 KB at 3 Mbps. */
+    static final int[][] LADDER = {{6_000_000, 30}, {5_000_000, 34}, {4_000_000, 38}, {3_000_000, 42},
+            {2_500_000, 46}, {2_000_000, 50}};
     private int step;
     private final BlockingQueue<byte[]> incoming = new ArrayBlockingQueue<>(256);
     private final BlockingQueue<byte[]> frames = new ArrayBlockingQueue<>(4);
@@ -51,8 +53,8 @@ final class Bridge implements PatternEncoder.Sink {
         behind = false;
         encoder = new PatternEncoder(fps, bitrate, qp, this);
         encoder.start();
-        ui.status(String.format("Encoder %s: %dx%d, %d fps, %.1f Mbps, keyframe QP >= %d, keyframe every 1 s, cap %d bytes a frame.",
-                encoder.encoderName(), PatternEncoder.WIDTH, PatternEncoder.HEIGHT, fps, bitrate / 1e6, qp,
+        ui.status(String.format("Encoder step %d/%d, %s: %dx%d, %d fps, %.1f Mbps, QP >= %d, keyframe every 1 s, cap %d bytes a frame.",
+                step + 1, LADDER.length, encoder.encoderName(), PatternEncoder.WIDTH, PatternEncoder.HEIGHT, fps, bitrate / 1e6, qp,
                 FrameGuard.MAX_FRAME_BYTES));
     }
 
@@ -86,7 +88,7 @@ final class Bridge implements PatternEncoder.Sink {
         Duml.Stream decoder = new Duml.Stream();
         Duml.VideoPacketizer packetizer = new Duml.VideoPacketizer(0);
         FrameGuard guard = new FrameGuard();
-        long largestKey = 0;
+        long largestKey = 0, largestP = 0;
         String why = "Stopped.";
         long sent = 0, bytes = 0, keyframes = 0;
         double lastStats = now(), sendMsMax = 0;
@@ -117,22 +119,23 @@ final class Bridge implements PatternEncoder.Sink {
                 au = AnnexB.withConfig(au, config);
                 FrameGuard.Verdict v = guard.check(au, now());
                 if (v == FrameGuard.Verdict.DROP_OVERSIZE) {
-                    ui.status("A frame of " + au.length + " bytes was over the " + FrameGuard.MAX_FRAME_BYTES
+                    ui.status("A " + (AnnexB.isIdr(au) ? "keyframe" : "P-frame") + " of " + au.length
+                            + " bytes was over the " + FrameGuard.MAX_FRAME_BYTES
                             + "-byte limit: not sent, sending goes on from the next keyframe.");
                     if (step + 1 < LADDER.length) {        // smaller keyframes: restart the encoder one step down
                         step++;
                         encoder.stop();
                         guard = new FrameGuard();
                         startEncoder();
-                    } else {
-                        encoder.requestKeyframe();
-                    }
+                    }   // on the last step: wait for the encoder's own keyframe (a forced one came out big again)
                     continue;
                 }
                 if (v != FrameGuard.Verdict.SEND) continue;
                 if (AnnexB.isIdr(au)) {
                     keyframes++;
                     largestKey = Math.max(largestKey, au.length);
+                } else {
+                    largestP = Math.max(largestP, au.length);
                 }
                 double t0 = now();
                 byte[] wire = packetizer.packetize(au, session::reserveSequence, System.currentTimeMillis());
@@ -142,9 +145,10 @@ final class Bridge implements PatternEncoder.Sink {
                 bytes += wire.length;
                 if (now() - lastStats >= 2) {
                     double dt = now() - lastStats;
-                    ui.stats(String.format("Sent %.1f fps | %.1f Mbps on USB | largest frame %d KB (keyframe %d KB) | keyframes %d | "
+                    ui.stats(String.format("Step %d | sent %.1f fps | %.1f Mbps on USB | largest keyframe %d KB, P-frame %d KB | keyframes %d | "
                                     + "dropped %d | USB behind %d | slowest USB write %.1f ms",
-                            (sent - lastSent) / dt, bytes * 8 / dt / 1e6, guard.largest / 1000, largestKey / 1000, keyframes, guard.dropped, behindCount, sendMsMax));
+                            step + 1, (sent - lastSent) / dt, bytes * 8 / dt / 1e6, largestKey / 1000, largestP / 1000, keyframes,
+                            guard.dropped, behindCount, sendMsMax));
                     lastStats = now();
                     lastSent = sent;
                     bytes = 0;

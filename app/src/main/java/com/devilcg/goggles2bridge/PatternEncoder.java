@@ -27,7 +27,7 @@ final class PatternEncoder {
         void onError(Exception e);
     }
 
-    private final int fps, bitrate, qpIMin;
+    private final int fps, bitrate, qpMin;
     private final Sink sink;
     private MediaCodec codec;
     private Surface surface;
@@ -35,11 +35,12 @@ final class PatternEncoder {
     private volatile boolean running;
     private volatile String encoderName = "?";
 
-    /** {@code qpIMin} > 0 raises the lowest quantizer of keyframes (Android 12+): smaller, softer keyframes. */
-    PatternEncoder(int fps, int bitrateBps, int qpIMin, Sink sink) {
+    /** {@code qpMin} > 0 raises the lowest quantizer of keyframes and of the frames in between (Android 12+):
+     *  smaller, softer frames. Only a floor: rate control still lowers quality further when it has to. */
+    PatternEncoder(int fps, int bitrateBps, int qpMin, Sink sink) {
         this.fps = fps;
         this.bitrate = bitrateBps;
-        this.qpIMin = qpIMin;
+        this.qpMin = qpMin;
         this.sink = sink;
     }
 
@@ -58,9 +59,12 @@ final class PatternEncoder {
         f.setInteger(MediaFormat.KEY_PRIORITY, 0);                 // real time
         f.setInteger(MediaFormat.KEY_LATENCY, 1);
         f.setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1);
-        if (qpIMin > 0 && android.os.Build.VERSION.SDK_INT >= 31) {
-            f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, qpIMin);
+        if (qpMin > 0 && android.os.Build.VERSION.SDK_INT >= 31) {
+            // Fold4 run: with a floor on keyframes only, keyframes were 19 KB but P-frames reached 53-60 KB
+            f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, qpMin);
             f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MAX, 51);
+            f.setInteger(MediaFormat.KEY_VIDEO_QP_P_MIN, qpMin);
+            f.setInteger(MediaFormat.KEY_VIDEO_QP_P_MAX, 51);
         }
         codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
         encoderName = codec.getName();

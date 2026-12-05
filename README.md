@@ -20,13 +20,14 @@ Open source (GPL-3.0-or-later). **Anyone is welcome to develop it**: issues and 
 
 | Phase | What | State |
 |---|---|---|
-| 1 | Goggles on USB, Virtual Flight handshake, **test picture** (1920x1080, 60 fps, moving bar + ms clock) | code written, waiting for the first build and live test |
+| 1 | Goggles on USB, Virtual Flight handshake, **test picture** (1920x1080, 60 fps, moving bar + ms clock) | **picture shows in the goggles** (Galaxy Z Fold4, Android 16, USB-C hub, Goggles 2 ZV900 build Dec 24 2024); 61 fps sent; stops after ~10 s on frames over 56 KB, being tuned |
 | 2 | Phone camera into the goggles; measure delay | next |
 | 3 | Analog 5.8 GHz UVC receiver (MJPEG) into the goggles | after a receiver arrives |
 
 The protocol core (packets, checksums, video packets, session, 56 KB frame guard) is plain Java and is checked
-**byte for byte against goggles-bridge** (`app/src/test`). The Android parts (USB, encoder, screen) are not yet run
-on a phone.
+**byte for byte against goggles-bridge** (`app/src/test`). On the Fold4 the USB link, handshake and
+Virtual Flight work; the Qualcomm encoder (`c2.qti.avc.encoder`) makes some frames over 56 KB, so the app steps the
+bitrate and QP floor down until they fit.
 
 ## What you need
 

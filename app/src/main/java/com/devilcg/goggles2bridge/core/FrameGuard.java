@@ -32,6 +32,10 @@ public final class FrameGuard {
     /** What to do with one encoded access unit at monotonic time {@code now} (seconds). */
     public Verdict check(byte[] frame, double now) {
         boolean key = AnnexB.isIdr(frame);
+        if (resync && !key) {
+            skipped++;
+            return Verdict.DROP_WAITING_FOR_KEYFRAME;   // later frames reference the dropped one; not sent, so not counted
+        }
         if (frame.length > limit) {
             dropped++;
             resync = true;
@@ -44,10 +48,6 @@ public final class FrameGuard {
                 throw new TooManyDrops(String.format("%d frames over %d bytes within %.0f s: lower the bitrate",
                         dropCount, limit, DROP_WINDOW_S));
             return Verdict.DROP_OVERSIZE;
-        }
-        if (resync && !key) {
-            skipped++;
-            return Verdict.DROP_WAITING_FOR_KEYFRAME;   // later frames reference the dropped one
         }
         resync = false;
         largest = Math.max(largest, frame.length);
