@@ -1,0 +1,85 @@
+# Goggles 2 Android Bridge
+
+[English](README.md)
+
+**순정(루팅 안 한) DJI Goggles 2 / Goggles Integra**에 USB로 영상을 보내는 안드로이드 앱. 고글의
+**More > DJI Virtual Flight** 모드를 쓴다. 목표: 휴대폰에 **5.8GHz 아날로그 FPV 수신기**(USB, UVC)를 꽂고 그 화면을
+컴퓨터 없이 DJI 고글로 보기.
+
+오픈소스(GPL-3.0-or-later). **누구나 개발에 참여할 수 있다.** 이슈와 PR 환영.
+
+```
+[아날로그 수신기 (UVC)] ─┐
+                        ├─ USB-C 허브 (PD 충전 패스스루) ── 휴대폰 (이 앱) ──┐
+[DJI Goggles 2] ────────┘   (고글은 USB-A 포트에, A-to-C 데이터 케이블)       │
+       ▲                                                                       │
+       └────────── H.264 → DUML V1 영상 패킷 (Virtual Flight) ─────────────────┘
+```
+
+## 진행 상황
+
+| 단계 | 내용 | 상태 |
+|---|---|---|
+| 1 | 고글 USB 연결, Virtual Flight 핸드셰이크, **테스트 화면**(1920x1080, 60fps, 움직이는 막대 + ms 시계) | 코드 작성, 첫 빌드·실기 테스트 대기 |
+| 2 | 휴대폰 카메라 영상을 고글로, 지연 측정 | 다음 |
+| 3 | 아날로그 5.8GHz UVC 수신기(MJPEG)를 고글로 | 수신기 도착 후 |
+
+통신 핵심부(패킷, CRC, 영상 패킷, 세션, 56KB 프레임 제한)는 순수 Java이고, **goggles-bridge와 바이트 단위로
+같은지** 테스트한다(`app/src/test`). 안드로이드 부분(USB, 인코더, 화면)은 아직 휴대폰에서 돌려 보지 않았다.
+
+## 준비물
+
+- USB 호스트(OTG)가 되는 Android 11 이상 휴대폰. 첫 대상: 갤럭시 Z 폴드4.
+- **USB-A 포트가 있는 USB-C 허브**(PD 충전 패스스루 권장). 고글은 **USB-A 포트에 A-to-C 데이터 케이블**로 꽂는다.
+  Mac에서 C-to-C로 연결하면 고글이 host가 되어 장치가 안 보였다.
+- DJI Goggles 2(Mac에서 펌웨어 01.11 실기 확인) 또는 Goggles Integra(미확인). **Goggles 3는 이 경로를 지원하지
+  않는다**: USB id가 같아서 identity 응답 후 거부한다.
+- 3단계: USB 카메라(UVC)로 잡히는 5.8GHz 수신기. 예: Eachine ROTG02, Skydroid 5.8G UVC.
+
+## 빌드와 설치 (macOS / Linux)
+
+JDK 17 이상과 Android SDK(플랫폼 35)가 필요하다.
+
+```bash
+git clone https://github.com/devilcg/goggles2-android-bridge
+cd goggles2-android-bridge
+echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties     # 내 SDK 폴더
+./gradlew test                  # 통신 핵심부 테스트 (휴대폰 없이)
+./gradlew installDebug          # USB 디버깅 켠 휴대폰 연결 상태에서
+```
+
+## 사용법 (1단계)
+
+1. 고글 전원 켜기. 휴대폰 → 허브 → A-to-C 케이블 → 고글.
+2. 앱을 열고 **Connect goggles and send test picture**를 누른 뒤 USB 접근을 허용.
+3. 고글에서 **More > DJI Virtual Flight**를 연다. 로그에 identity 응답과 인코더 정보가 뜬다.
+4. 상태 줄에 초당 프레임, 가장 큰 프레임, 키프레임 수, 버린 프레임 수가 나온다.
+5. 지연 측정: 앱 화면의 ms 시계와 테스트 화면의 시계는 같은 시계다. 휴대폰 화면과 고글 화면을 한 장에 찍으면
+   (예: 다른 폰을 접안렌즈에 대고) 두 숫자의 차이가 지연이다.
+
+## 동작 원리
+
+[shramko-goggles-link](https://github.com/AndriiShramko/shramko-goggles-link) /
+[goggles-bridge](https://github.com/Ammaar-Alam/goggles-bridge)의 PC 경로와 같다.
+
+1. USB 인터페이스 4번(클래스 255/67/1), bulk OUT `0x04` / IN `0x85`.
+2. DUML V1: heartbeat `00/00` → identity `00/ff`(`E3T ZV900` = Goggles 2, `ZV901` = Integra) → 시뮬레이터 모드 `0b/1a`.
+   0.5초마다 heartbeat로 세션 유지.
+3. H.264 프레임(키프레임은 앞에 SPS/PPS)을 978바이트씩 잘라 32바이트 영상 헤더를 붙여 V1 패킷 `0b/53`으로 보낸다.
+4. **모든 프레임은 56,000바이트 이하.** 더 큰 프레임은 통째로 버리고 같은 세션에서 다음 키프레임부터 이어 보낸다.
+   10초 안에 3번 버리면 멈춘다.
+5. Goggles 2 실기 테스트에서 얻은 것([docs/research/goggles2](https://github.com/AndriiShramko/shramko-goggles-link/pull/143)):
+   고글은 아무것도 보내기 전에도 identity에 답한다. 세션이 끊긴 뒤 `0b/1a`를 다시 보내면 **거부(`d6`)**되므로, 앱은
+   다시 연결하지 않고 세션 안에서 복구한다.
+
+## 참여하기
+
+- 포크 → 브랜치 → PR. 테스트한 휴대폰, 안드로이드 버전, 고글 펌웨어를 적어 주세요.
+- 시작하기 좋은 일: 2단계(CameraX → 인코더), 3단계(libuvc / 안드로이드 USB 카메라로 수신기 입력), 지연 측정,
+  다른 휴대폰 테스트.
+- Claude Code(Claude Opus 5.5)로 작성.
+
+## 라이선스와 감사
+
+GPL-3.0-or-later. 통신 코드는 Ammaar Alam의 **goggles-bridge**(GPL-3.0)를 옮긴 것이다. **Andrii Shramko**와
+shramko-goggles-link 기여자들께 감사. DJI와는 관계없다.

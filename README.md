@@ -1,0 +1,88 @@
+# Goggles 2 Android Bridge
+
+[한국어](README.ko.md)
+
+An Android app that sends a picture into **stock (not rooted) DJI Goggles 2 / Goggles Integra** over USB, using the
+goggles' own **More > DJI Virtual Flight** mode. The goal: a **5.8 GHz analog FPV receiver** (USB, UVC) plugged into
+a phone, and its picture in the DJI goggles, with no computer.
+
+Open source (GPL-3.0-or-later). **Anyone is welcome to develop it**: issues and pull requests are open.
+
+```
+[analog VRX (UVC)] ─┐
+                    ├─ USB-C hub (PD pass-through) ── phone (this app) ──┐
+[DJI Goggles 2] ────┘   (goggles on a USB-A port, A-to-C data cable)     │
+       ▲                                                                 │
+       └──────── H.264 in DUML V1 video packets (Virtual Flight) ────────┘
+```
+
+## Status
+
+| Phase | What | State |
+|---|---|---|
+| 1 | Goggles on USB, Virtual Flight handshake, **test picture** (1920x1080, 60 fps, moving bar + ms clock) | code written, waiting for the first build and live test |
+| 2 | Phone camera into the goggles; measure delay | next |
+| 3 | Analog 5.8 GHz UVC receiver (MJPEG) into the goggles | after a receiver arrives |
+
+The protocol core (packets, checksums, video packets, session, 56 KB frame guard) is plain Java and is checked
+**byte for byte against goggles-bridge** (`app/src/test`). The Android parts (USB, encoder, screen) are not yet run
+on a phone.
+
+## What you need
+
+- Android 11 or newer with USB host (OTG). First target: Galaxy Z Fold4.
+- **USB-C hub with USB-A ports** (PD pass-through recommended). Plug the goggles into a **USB-A port with a USB-A to
+  USB-C data cable**: on a Mac, a USB-C to USB-C cable made the goggles the host and the computer saw no device.
+- DJI Goggles 2 (tested firmware 01.11 on a Mac) or Goggles Integra (untested). **Goggles 3 is not supported** by this
+  route; it shares the USB id and is refused after its identity reply.
+- Phase 3: a 5.8 GHz receiver that shows up as a USB camera (UVC), e.g. Eachine ROTG02 or Skydroid 5.8G UVC.
+
+## Build and install (macOS / Linux)
+
+Needs JDK 17+ and the Android SDK (platform 35).
+
+```bash
+git clone https://github.com/devilcg/goggles2-android-bridge
+cd goggles2-android-bridge
+echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties     # your SDK folder
+./gradlew test                  # protocol core tests (no phone needed)
+./gradlew installDebug          # phone connected with USB debugging on
+```
+
+## Use (phase 1)
+
+1. Goggles on. Phone → hub → USB-A to USB-C cable → goggles.
+2. Open the app, press **Connect goggles and send test picture**, allow USB access.
+3. On the goggles, open **More > DJI Virtual Flight**. The log shows the identity reply and the encoder.
+4. The status line shows frames per second, largest frame, keyframes and dropped frames.
+5. Delay: the app shows a millisecond clock and the test picture draws the same clock. Photograph the phone screen and
+   the goggles' view in one shot (e.g. a second phone at the eyepiece): the difference is the delay.
+
+## How it works
+
+Same route as the PC bridge of [shramko-goggles-link](https://github.com/AndriiShramko/shramko-goggles-link) /
+[goggles-bridge](https://github.com/Ammaar-Alam/goggles-bridge):
+
+1. USB interface 4 (class 255/67/1), bulk OUT `0x04` / IN `0x85`.
+2. DUML V1: heartbeat `00/00` → identity `00/ff` (`E3T ZV900` = Goggles 2, `ZV901` = Integra) → simulator mode
+   `0b/1a`. Heartbeats every 0.5 s keep the session.
+3. Each H.264 access unit (keyframes with SPS/PPS in front) is cut into 978-byte pieces, each with a 32-byte video
+   header, in V1 packets `0b/53`.
+4. **Every frame stays at or under 56 000 bytes.** A larger frame is dropped whole and sending goes on from the next
+   keyframe, in the same session; three drops within 10 s stop the stream.
+5. Lessons from live tests on Goggles 2 (see
+   [docs/research/goggles2](https://github.com/AndriiShramko/shramko-goggles-link/pull/143)): the goggles answer
+   identity with nothing sent before it; after a dropped session a new `0b/1a` is **rejected (`d6`)**, so the app
+   recovers inside its session instead of reconnecting.
+
+## Contributing
+
+- Fork, branch, pull request. Say which phone, Android version and goggles firmware you tested with.
+- Good first steps: phase 2 (CameraX into the encoder), phase 3 (UVC receiver via libuvc / Android USB camera),
+  latency measurements, more phones.
+- Written with Claude Code (Claude Opus 5.5).
+
+## License and credits
+
+GPL-3.0-or-later. The protocol code is ported from **goggles-bridge** by Ammaar Alam (GPL-3.0). Thanks to
+**Andrii Shramko** and the shramko-goggles-link contributors. Not affiliated with DJI.

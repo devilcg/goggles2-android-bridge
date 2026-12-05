@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Runs one session with the goggles: handshake (heartbeat -> identity -> simulator mode), then H.264 frames from
+// the encoder, each checked by the 56 KB frame guard, as DUML V1 video packets. Heartbeats go on during video.
+// Follows goggles-bridge's engine loop (GPL-3.0).
+package com.devilcg.goggles2bridge;
+
+import android.os.SystemClock;
+import com.devilcg.goggles2bridge.core.AnnexB;
+import com.devilcg.goggles2bridge.core.ControlSession;
+import com.devilcg.goggles2bridge.core.Duml;
+import com.devilcg.goggles2bridge.core.FrameGuard;
+import java.util.Arrays;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+final class Bridge implements PatternEncoder.Sink {
+    interface Listener {
+        void status(String line);          // a line for the log
+        void stats(String line);           // the live status line
+        void stopped(String why);
+    }
+
+    private final GogglesLink link;
+    private final Listener ui;
+    private final int fps, bitrate;
+    private final BlockingQueue<byte[]> incoming = new ArrayBlockingQueue<>(256);
+    private final BlockingQueue<byte[]> frames = new ArrayBlockingQueue<>(4);
+    private volatile byte[] config;
+    private volatile boolean running;
+    private volatile Exception encoderError;
+    private volatile boolean behind;        // frames were lost to a full queue: wait for a keyframe
+    private long behindCount;
+    private Thread loop, reader;
+    private volatile PatternEncoder encoder;
+
+    Bridge(GogglesLink link, int fps, int bitrateBps, Listener ui) {
+        this.link = link;
+        this.fps = fps;
+        this.bitrate = bitrateBps;
+        this.ui = ui;
+    }
+
+    void start() {
+        running = true;
+        reader = new Thread(this::readUsb, "usb-in");
+        loop = new Thread(this::run, "bridge");
+        reader.start();
+        loop.start();
+    }
+
+    void stop() {
+        running = false;
+        if (loop != null) loop.interrupt();
+    }
+
+    private static double now() { return SystemClock.elapsedRealtimeNanos() / 1e9; }
+
+    private void readUsb() {
+        byte[] buf = new byte[4096];
+        while (running) {
+            int n = link.read(buf);
+            if (n > 0) incoming.offer(Arrays.copyOf(buf, n));
+        }
+    }
+
+    private void send(Duml.Packet p) throws Exception { link.write(p.serialize()); }
+
+    private void run() {
+        ControlSession session = new ControlSession(0);
+        Duml.Stream decoder = new Duml.Stream();
+        Duml.VideoPacketizer packetizer = new Duml.VideoPacketizer(0);
+        FrameGuard guard = new FrameGuard();
+        String why = "Stopped.";
+        long sent = 0, bytes = 0, keyframes = 0;
+        double lastStats = now(), sendMsMax = 0;
+        long lastSent = 0;
+        try {
+            ui.status("Handshake: heartbeat -> identity -> simulator mode. Open More > DJI Virtual Flight on the goggles.");
+            while (running) {
+                byte[] in;
+                while ((in = incoming.poll()) != null)
+                    for (Duml.Packet r : decoder.feed(in, in.length))
+                        for (Duml.Packet p : session.receive(r, now())) send(p);
+                for (Duml.Packet p : session.poll(now())) send(p);
+                if (session.state() == ControlSession.State.READY && encoder == null) {
+                    ui.status("Goggles answered: " + session.model() + " (" + session.identity() + "). Virtual Flight mode on.");
+                    encoder = new PatternEncoder(fps, bitrate, this);
+                    encoder.start();
+                    ui.status(String.format("Encoder %s: %dx%d, %d fps, %.1f Mbps, keyframe every 1 s, cap %d bytes a frame.",
+                            encoder.encoderName(), PatternEncoder.WIDTH, PatternEncoder.HEIGHT, fps, bitrate / 1e6,
+                            FrameGuard.MAX_FRAME_BYTES));
+                }
+                if (encoderError != null) throw encoderError;
+                if (session.state() != ControlSession.State.READY) {
+                    Thread.sleep(2);
+                    continue;
+                }
+                byte[] au = frames.poll(2, TimeUnit.MILLISECONDS);
+                if (au == null) continue;
+                if (behind) {
+                    if (!AnnexB.isIdr(au)) continue;           // later frames reference the lost ones
+                    behind = false;
+                }
+                au = AnnexB.withConfig(au, config);
+                FrameGuard.Verdict v = guard.check(au, now());
+                if (v == FrameGuard.Verdict.DROP_OVERSIZE) {
+                    ui.status("A frame of " + au.length + " bytes was over the " + FrameGuard.MAX_FRAME_BYTES
+                            + "-byte limit: not sent, sending goes on from the next keyframe.");
+                    encoder.requestKeyframe();
+                    continue;
+                }
+                if (v != FrameGuard.Verdict.SEND) continue;
+                if (AnnexB.isIdr(au)) keyframes++;
+                double t0 = now();
+                byte[] wire = packetizer.packetize(au, session::reserveSequence, System.currentTimeMillis());
+                link.write(wire);
+                sendMsMax = Math.max(sendMsMax, (now() - t0) * 1000);
+                sent++;
+                bytes += wire.length;
+                if (now() - lastStats >= 2) {
+                    double dt = now() - lastStats;
+                    ui.stats(String.format("Sent %.1f fps | %.1f Mbps on USB | largest frame %d KB | keyframes %d | "
+                                    + "dropped %d | USB behind %d | slowest USB write %.1f ms",
+                            (sent - lastSent) / dt, bytes * 8 / dt / 1e6, guard.largest / 1000, keyframes, guard.dropped, behindCount, sendMsMax));
+                    lastStats = now();
+                    lastSent = sent;
+                    bytes = 0;
+                    sendMsMax = 0;
+                }
+            }
+        } catch (InterruptedException e) {
+            why = "Stopped.";
+        } catch (ControlSession.SessionError e) {
+            why = e.getMessage() + (e.retry ? " (start again to retry)" : "");
+        } catch (FrameGuard.TooManyDrops e) {
+            why = e.getMessage();
+        } catch (Exception e) {
+            why = e.getClass().getSimpleName() + ": " + e.getMessage();
+        } finally {
+            running = false;
+            if (encoder != null) encoder.stop();
+            link.close();
+            ui.stopped(why);
+        }
+    }
+
+    // ---- PatternEncoder.Sink (encoder output thread) ----
+
+    @Override public void onConfig(byte[] spsPps) { config = spsPps; }
+
+    @Override public void onFrame(byte[] au, boolean keyframe, long encodedAtMs) {
+        if (!frames.offer(au)) {           // the USB side fell behind: drop the queue, go on from a keyframe
+            frames.clear();
+            behind = true;
+            behindCount++;
+            PatternEncoder e = encoder;
+            if (e != null) e.requestKeyframe();
+            if (AnnexB.isIdr(au)) frames.offer(au);
+        }
+    }
+
+    @Override public void onError(Exception e) { encoderError = e; }
+}

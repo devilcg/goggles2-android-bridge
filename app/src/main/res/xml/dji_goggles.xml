@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DJI 2ca3:0020 (Goggles 2, Integra; Goggles 3 shares the id and is refused after the identity reply) -->
+<resources>
+    <usb-device vendor-id="11427" product-id="32" />
+</resources>
