@@ -2,7 +2,8 @@
 // The on-screen display in the goggles, game style: chunky italic numbers with a gradient, a dark outline and a
 // shadow; lap and gate pills bottom left, the lap time big and gold bottom right, a minimap of the course top right,
 // marker tracking top left, a toast top centre (GO!, BEST LAP and the time difference), and labels in the room:
-// a lap board hanging over the start gate and NEXT over the gate to fly. Drawn with Android's Canvas into a
+// a lap board hanging over the start gate and NEXT over the gate to fly. Race mode adds the 3-2-1 countdown, laps
+// out of N, the race clock and a result card at the finish. Drawn with Android's Canvas into a
 // 1280x720 picture that MrRenderer lays over the video (about 15 times a second).
 package com.devilcg.goggles2bridge.mr;
 
@@ -80,7 +81,8 @@ public final class Osd {
         inWorld(s, sc0);
         pills(s);
         clock(s);
-        toast(s);
+        if (s.phase == Game.Phase.FINISHED) result(s);
+        else toast(s);
     }
 
     // ---------------------------------------------------------------- pieces
@@ -234,7 +236,9 @@ public final class Osd {
             line.setColor(0xC8FFFFFF);
             line.setStrokeWidth(3);
             c.drawRoundRect(new RectF(x - 60, y - 4, x + 60, y + 58), 10, 10, line);
-            fancy(s.started ? "LAP " + s.lap : "START", x, y + 41, 30, Color.WHITE, 0xFFD2DCEB, 2, false, Paint.Align.CENTER);
+            String b = !s.started ? "START" : s.raceLaps > 0 ? (s.lap >= s.raceLaps ? "FINAL" : s.lap + "/" + s.raceLaps) : "LAP " + s.lap;
+            fancy(b, x, y + 41, 30, s.raceLaps > 0 && s.lap >= s.raceLaps && s.started ? 0xFFFFEC78 : Color.WHITE,
+                    s.raceLaps > 0 && s.lap >= s.raceLaps && s.started ? 0xFFFF9600 : 0xFFD2DCEB, 2, false, Paint.Align.CENTER);
         }
         if (sc0.nextLabel != null && (s.started || s.next != 0)) {
             fancy("NEXT", sc0.nextLabel[0], sc0.nextLabel[1] - 6, 28, 0xFFA0FAFF, 0xFF00D2F0, 3, false, Paint.Align.CENTER);
@@ -244,8 +248,13 @@ public final class Osd {
     private void pills(Game.Snapshot s) {
         pill(20, H - 72, 186, H - 22, 25, PILL);
         checker(38, H - 61, 6);
-        fancy(s.started ? String.valueOf(s.lap) : "–", 78, H - 33, 34, Color.WHITE, 0xFFDCE4F0, 2.5f, false, Paint.Align.LEFT);
-        plain("LAP", 122, H - 40, 14, 0x99FFFFFF, Paint.Align.LEFT);
+        if (s.raceLaps > 0) {
+            int shown = s.phase == Game.Phase.FINISHED ? s.raceLaps : s.started ? s.lap : 0;
+            fancy(shown + "/" + s.raceLaps, 78, H - 33, 34, Color.WHITE, 0xFFDCE4F0, 2.5f, false, Paint.Align.LEFT);
+        } else {
+            fancy(s.started ? String.valueOf(s.lap) : "–", 78, H - 33, 34, Color.WHITE, 0xFFDCE4F0, 2.5f, false, Paint.Align.LEFT);
+            plain("LAP", 122, H - 40, 14, 0x99FFFFFF, Paint.Align.LEFT);
+        }
         pill(196, H - 72, 372, H - 22, 25, PILL);
         line.setColor(CYAN);
         line.setStrokeWidth(4);
@@ -255,16 +264,64 @@ public final class Osd {
     }
 
     private void clock(Game.Snapshot s) {
-        String t = s.started ? time(s.lapTime) : "0.00";
-        int top = s.started ? 0xFFFFEC78 : 0xFFE6E8EE, bottom = s.started ? 0xFFFF9600 : 0xFFA0A6B4;
+        boolean race = s.raceLaps > 0;
+        boolean running = race ? s.phase == Game.Phase.RACING || s.phase == Game.Phase.FINISHED : s.started;
+        String t = running ? time(race ? s.raceTime : s.lapTime) : "0.00";
+        int top = running ? 0xFFFFEC78 : 0xFFE6E8EE, bottom = running ? 0xFFFF9600 : 0xFFA0A6B4;
         fancy(t, W - 30, H - 26, 104, top, bottom, 7, true, Paint.Align.RIGHT);
+        float y = H - 128;
+        if (race && s.started) {
+            fancy("LAP " + time(s.lapTime), W - 36, y, 26, Color.WHITE, 0xFFDCE4F0, 3.5f, false, Paint.Align.RIGHT);
+            y -= 34;
+        }
         if (!Double.isNaN(s.best))
-            fancy("BEST " + time(s.best), W - 36, H - 128, 26, 0xFFBEFFDC, GREEN, 3.5f, false, Paint.Align.RIGHT);
+            fancy("BEST " + time(s.best), W - 36, y, 26, 0xFFBEFFDC, GREEN, 3.5f, false, Paint.Align.RIGHT);
+    }
+
+    /** Race finished: total, every lap (best in green), and when the next countdown comes. */
+    private void result(Game.Snapshot s) {
+        int n = s.lapTimes.length;
+        float w = 420, h = 200 + n * 40, x0 = W / 2f - w / 2, y0 = 110;
+        pill(x0, y0, x0 + w, y0 + h, 26, 0xE00C0E14);
+        fancy("FINISH", W / 2f, y0 + 62, 50, Color.WHITE, 0xFFFFC83C, 5, true, Paint.Align.CENTER);
+        fancy(time(s.raceTime), W / 2f, y0 + 136, 66, 0xFFFFEC78, 0xFFFF9600, 6, true, Paint.Align.CENTER);
+        double best = Double.MAX_VALUE;
+        for (double v : s.lapTimes) best = Math.min(best, v);
+        for (int i = 0; i < n; i++) {
+            float y = y0 + 186 + i * 40;
+            boolean b = s.lapTimes[i] == best;
+            plain("LAP " + (i + 1), x0 + 70, y, 20, 0x99FFFFFF, Paint.Align.LEFT);
+            fancy(time(s.lapTimes[i]), x0 + w - 70, y + 2, 28, b ? 0xFFBEFFDC : Color.WHITE, b ? GREEN : 0xFFDCE4F0, 3, false,
+                    Paint.Align.RIGHT);
+        }
+        plain(String.format(Locale.US, "NEXT RACE IN %d", (int) Math.ceil(s.resultLeft)), W / 2f, y0 + h + 34, 17, 0xCCFFFFFF,
+                Paint.Align.CENTER);
     }
 
     private void toast(Game.Snapshot s) {
+        if (s.phase == Game.Phase.COUNTDOWN) {
+            if ("FALSE START".equals(s.toast))
+                fancy("FALSE START", W / 2f, 70, 40, 0xFFFFC8C8, RED, 4, true, Paint.Align.CENTER);
+            fancy(String.valueOf(Math.max(1, s.countdown)), W / 2f, 250, 150, Color.WHITE, 0xFFFFC83C, 9, true, Paint.Align.CENTER);
+            fancy("GET READY", W / 2f, 300, 34, Color.WHITE, 0xFFDCE4F0, 4, true, Paint.Align.CENTER);
+            return;
+        }
+        if (s.phase == Game.Phase.WAITING && s.toast == null) {
+            boolean ok = s.pose != null;
+            pill(W / 2f - 190, 24, W / 2f + 190, 68, 22, ok ? 0xE600E5FF : PILL);
+            plain(ok ? "RACE · " + s.raceLaps + " LAPS · HOLD AT THE START" : "RACE · SHOW THE COURSE MARKERS", W / 2f, 54, 18,
+                    ok ? 0xFF00141A : Color.WHITE, Paint.Align.CENTER);
+            return;
+        }
         if (s.toast != null) {
-            if ("GO!".equals(s.toast) || "RESTART".equals(s.toast)) {
+            if ("FINAL LAP".equals(s.toast)) {
+                fancy("FINAL LAP", W / 2f, 80, 48, 0xFFFFEC78, 0xFFFF9600, 5, true, Paint.Align.CENTER);
+                if (!Double.isNaN(s.delta) && s.lap > 1) {
+                    boolean faster = s.delta < 0;
+                    fancy(String.format(Locale.US, "%s  %+.2f", time(s.last), s.delta), W / 2f, 130, 30,
+                            faster ? 0xFFBEFFDC : 0xFFFFC8C8, faster ? GREEN : RED, 3.5f, true, Paint.Align.CENTER);
+                }
+            } else if ("GO!".equals(s.toast) || "RESTART".equals(s.toast)) {
                 fancy(s.toast, W / 2f, 150, 92, Color.WHITE, 0xFFFFC83C, 7, true, Paint.Align.CENTER);
             } else {
                 fancy(s.toast, W / 2f, 70, 34, s.toastGood ? 0xFFBEFFDC : Color.WHITE, s.toastGood ? GREEN : 0xFFDCE4F0, 4, true, Paint.Align.CENTER);

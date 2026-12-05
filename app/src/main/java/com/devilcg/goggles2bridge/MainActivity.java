@@ -79,6 +79,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     private Step sourceStep, mrStep, gogglesStep;
     private String mrCourse;            // null: MR gates off
+    private int mrLaps;                 // 0: practice, else a race of that many laps
+    private static final String[] MODES = {"Practice · free laps", "Race · 3 laps (3-2-1 start)", "Race · 5 laps (3-2-1 start)"};
+    private static final int[] MODE_LAPS = {0, 3, 5};
     private int lens;
     private MrSession mrSession;
     private TextView clock, hint, logView, logToggle, vFps, vMbps, vStep, vKey, vP, vDropped, budgetText;
@@ -135,6 +138,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         picture = prefs.getInt("picture", AUTO);
         hd720 = prefs.getBoolean("hd720", true);
         mrCourse = prefs.getString("mrCourse", null);
+        mrLaps = prefs.getInt("mrLaps", 0);
         lens = prefs.getInt("lens", 0);
 
         LinearLayout col = new LinearLayout(this);
@@ -554,7 +558,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         if (bridge != null) {
             if (mrSession != null) {
                 mrSession.restart();
-                say("MR gates: lap restarted.");
+                say(mrLaps > 0 ? "MR gates: race restarted." : "MR gates: lap restarted.");
             } else {
                 say("Stop sending first to turn the MR gates on.");
             }
@@ -584,6 +588,18 @@ public class MainActivity extends Activity implements Bridge.Listener {
                     }
                     prefs.edit().putString("mrCourse", mrCourse).apply();
                     showMr();
+                    if (mrCourse != null) pickMode();
+                })
+                .show();
+    }
+
+    private void pickMode() {
+        new AlertDialog.Builder(this)
+                .setTitle("MR gates: mode")
+                .setItems(MODES, (d, which) -> {
+                    mrLaps = MODE_LAPS[which];
+                    prefs.edit().putInt("mrLaps", mrLaps).apply();
+                    showMr();
                 })
                 .show();
     }
@@ -606,7 +622,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
         } catch (Exception e) {
             line = mrCourse;
         }
-        if (bridge != null && mrSession != null) line = "Live · tap to restart the lap\n" + line;
+        line = (mrLaps > 0 ? "Race · " + mrLaps + " laps" : "Practice") + " · " + line;
+        if (bridge != null && mrSession != null) line = "Live · tap to " + (mrLaps > 0 ? "restart the race" : "restart the lap") + "\n" + line;
         else if (kind == Kind.TEST_PICTURE) line += "\nNot drawn on the test picture: use a camera or the receiver.";
         mrStep.set(Step.OK, "MR gates · on", line);
     }
@@ -657,8 +674,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
             mrSession = null;
             if (mrCourse != null && kind != Kind.TEST_PICTURE && MrSession.loadOpenCv()) {
                 try {
-                    mrSession = new MrSession(CourseLoader.load(this, mrCourse), LENS_DEG[lens]);
-                    say("MR gates on: " + mrCourse + ".");
+                    mrSession = new MrSession(CourseLoader.load(this, mrCourse), LENS_DEG[lens], mrLaps);
+                    say("MR gates on: " + mrCourse + (mrLaps > 0 ? ", race of " + mrLaps + " laps." : ", practice."));
                 } catch (Exception e) {
                     say("MR gates off: could not read course " + mrCourse + " (" + e.getMessage() + ").");
                 }

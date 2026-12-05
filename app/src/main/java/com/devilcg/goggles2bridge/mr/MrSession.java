@@ -13,9 +13,9 @@ public final class MrSession {
     private final double lensDeg;
     private static Boolean openCv;
 
-    /** {@code lensDeg} <= 0: automatic (phone camera 70°, receiver 110°). */
-    public MrSession(Course course, double lensDeg) {
-        this.game = new Game(course, now());
+    /** {@code lensDeg} <= 0: automatic (phone camera 70°, receiver 110°). {@code raceLaps}: 0 practice, else a race. */
+    public MrSession(Course course, double lensDeg, int raceLaps) {
+        this.game = new Game(course, now(), raceLaps);
         this.lensDeg = lensDeg;
     }
 

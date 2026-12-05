@@ -196,6 +196,59 @@ public class MrCoreTest {
         assertFalse(game.snapshot(t[0] + 2).started);
     }
 
+    /** Hover in front of the start gate (tracked, not crossing) for {@code secs}. */
+    static void hover(Game game, Course c, double secs, double[] t) {
+        Gate g = c.gates().get(0);
+        double[] at = V.add(g.centre(), V.mul(g.n, -0.4));
+        for (double e = 0; e < secs; e += 0.1) {
+            t[0] += 0.1;
+            game.update(lookingForward(at), new int[]{0}, t[0]);
+        }
+    }
+
+    @Test public void raceCountdownFalseStartLapsAndResult() {
+        Course c = room();
+        Game game = new Game(c, 0, 2);
+        double[] t = {0};
+        assertEquals(Game.Phase.WAITING, game.snapshot(t[0]).phase);
+        hover(game, c, 1.2, t);                                        // markers seen 1 s: countdown
+        Game.Snapshot s = game.snapshot(t[0]);
+        assertEquals(Game.Phase.COUNTDOWN, s.phase);
+        assertEquals(3, s.countdown);
+        fly(game, c, 0, t);                                            // through the start before GO
+        s = game.snapshot(t[0]);
+        assertEquals(Game.Phase.COUNTDOWN, s.phase);
+        assertEquals("FALSE START", s.toast);
+        assertFalse(s.started);
+        hover(game, c, 3.2, t);                                        // countdown again, then GO
+        s = game.snapshot(t[0]);
+        assertEquals(Game.Phase.RACING, s.phase);
+        assertEquals("GO!", s.toast);
+        double go = t[0];
+        for (int lap = 0; lap < 2; lap++) {
+            fly(game, c, 0, t);
+            for (int i = 1; i < c.gates().size(); i++) fly(game, c, i, t);
+            if (lap == 0) {
+                fly(game, c, 0, t);                                    // lap 1 done -> final lap
+                assertEquals("FINAL LAP", game.snapshot(t[0]).toast);
+                assertEquals(2, game.snapshot(t[0]).lap);
+                for (int i = 1; i < c.gates().size(); i++) fly(game, c, i, t);
+                break;
+            }
+        }
+        fly(game, c, 0, t);                                            // finish of lap 2
+        s = game.snapshot(t[0]);
+        assertEquals(Game.Phase.FINISHED, s.phase);
+        assertEquals(2, s.lapTimes.length);
+        assertEquals("FINISH", s.toast);
+        double total = s.raceTime;
+        assertTrue(total > 0 && total <= t[0] - go + 1e-9);
+        assertEquals(total, game.snapshot(t[0] + 5).raceTime, 1e-9);   // clock stopped
+        assertTrue(game.snapshot(t[0] + 5).resultLeft > 4);
+        hover(game, c, 10.5, t);                                       // result shown, then the next countdown
+        assertEquals(Game.Phase.COUNTDOWN, game.snapshot(t[0]).phase);
+    }
+
     private static int count(boolean[] b) {
         int n = 0;
         for (boolean x : b) if (x) n++;
