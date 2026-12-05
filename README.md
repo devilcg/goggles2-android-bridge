@@ -134,8 +134,14 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
 / time difference top centre, and a lap board hanging over the start gate.
 
 - **Use**: tap **MR gates** under **① Video source** and pick a course, then start **② Goggles**.
-- **Laps**: the clock starts at the first gate (START); fly the gates in order and back through START for a lap. The
-  next lap starts at once. Tap the card while flying to reset.
+- **Modes** (picked after the course):
+  - **Practice**: the clock starts at the first gate (START); fly the gates in order and back through START for a
+    lap. Laps go on without end.
+  - **Race, 3 or 5 laps**: once the markers are seen for a second a big **3-2-1** countdown runs and **GO!** starts
+    the race clock. Through START before GO is a **FALSE START** (the countdown starts again). Lap board and pill show
+    2/3, the last lap says **FINAL LAP**. At the finish a **result card** (total, every lap, best in green) shows for
+    10 s, then the next countdown.
+  - Tap the card while flying to reset the lap or race.
 - **Courses**: default **AERORUSH Room Circuit 01** (15.4 m, 7 gates, about 4.2 × 6.4 m, six 20 cm markers on the
   floor as in the map) plus the 22 courses of the AR repository (their square frames show as square LED gates). Print
   markers with *Print markers* on the [web version](https://devilcg.github.io/bangguseok-drone-ar/) or
