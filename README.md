@@ -22,7 +22,7 @@ Open source (GPL-3.0-or-later). **Anyone is welcome to develop it**: issues and 
 |---|---|---|
 | 1 | Goggles on USB, Virtual Flight handshake, **test picture** (1920x1080, 60 fps, moving bar + ms clock) | **picture shows in the goggles** (Galaxy Z Fold4, Android 16, USB-C hub, Goggles 2 ZV900 build Dec 24 2024); 61 fps sent; with the QP floor on every frame it ran **over 60 s without a stop** |
 | 2 | Phone camera into the goggles (back or front, Camera2 straight into the encoder); measure delay | **works** on the Fold4: back and front camera at 30 fps (the cameras' 1080p limit); **1280x720 is shown by the goggles** and has no blocks when the phone is shaken (1080p did); delay too small to notice by eye, not yet measured |
-| 3 | Analog 5.8 GHz UVC receiver (MJPEG) into the goggles | after a receiver arrives |
+| 3 | Analog 5.8 GHz UVC receiver into the goggles: userspace UVC driver ([AndroidUSBCamera](https://github.com/jiangdongguo/AndroidUSBCamera) libuvc, Apache-2.0), picture fitted into 1280x720 with OpenGL; also Camera2 external cameras on phones that offer them | code written, waiting for a receiver |
 
 The protocol core (packets, checksums, video packets, session, 56 KB frame guard) is plain Java and is checked
 **byte for byte against goggles-bridge** (`app/src/test`). On the Fold4 the USB link, handshake and
@@ -58,6 +58,19 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties     # your SDK folde
 4. The status line shows frames per second, largest frame, keyframes and dropped frames.
 5. Delay: the app shows a millisecond clock and the test picture draws the same clock. Photograph the phone screen and
    the goggles' view in one shot (e.g. a second phone at the eyepiece): the difference is the delay.
+
+## Use (two steps)
+
+1. **Video source**: tap it. A plugged-in UVC receiver is found and asked for USB access (Android also asks for
+   the camera permission: it treats receivers as cameras). No receiver: the phone's back camera is used.
+2. **Goggles**: open More › DJI Virtual Flight on the goggles, then tap. It turns green and shows fps and Mbps.
+
+The gear (top right) opens the developer panel: picture override (Auto / Test / Back / Front), resolution, encoder
+numbers, the 56 KB frame-size bar and the log.
+
+Why a userspace driver: Android's own USB camera support (Camera2 `LENS_FACING_EXTERNAL`) exists on very few
+phones; Samsung phones generally do not have it. FPV receiver apps talk to the receiver themselves over USB
+(isochronous transfers through libusb); this app does the same.
 
 ## Use (phase 2: camera)
 

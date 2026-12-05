@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Phase 2: a phone camera straight into the encoder's input surface (Camera2, no preview, no copies).
+// Phase 2 / 3: a phone camera, or an analog 5.8 GHz receiver that Android offers as an external USB camera
+// (Camera2 LENS_FACING_EXTERNAL), into the encoder. When the camera can give the encoder's size it writes straight
+// into the encoder's surface; otherwise (a receiver's 720x480) GlScaler fits it in with black bars.
 // Asks for the wanted frame rate as a fixed range when the camera has one (e.g. [60, 60]); stabilisation off and
 // fast noise reduction / edges, to keep the delay low.
 package com.devilcg.goggles2bridge;
@@ -26,16 +28,34 @@ import java.util.Collections;
 
 final class CameraSource implements VideoEncoder.Source {
     private final Context context;
-    private final boolean front;
+    static final int BACK = CameraCharacteristics.LENS_FACING_BACK, FRONT = CameraCharacteristics.LENS_FACING_FRONT,
+            EXTERNAL = CameraCharacteristics.LENS_FACING_EXTERNAL;
+    private final int facing;
+    private GlScaler scaler;
     private HandlerThread thread;
     private volatile CameraDevice device;
     private volatile CameraCaptureSession session;
     private volatile boolean stopped;
     private String described = "camera";
 
-    CameraSource(Context context, boolean front) {
+    CameraSource(Context context, int facing) {
         this.context = context.getApplicationContext();
-        this.front = front;
+        this.facing = facing;
+    }
+
+    private String facingName() { return facing == EXTERNAL ? "USB camera / receiver" : facing == FRONT ? "front camera" : "back camera"; }
+
+    /** The id of the first camera facing that way, or null. An analog receiver shows up as EXTERNAL if the phone
+     *  supports USB cameras (UVC) in Camera2. */
+    static String find(Context context, int facing) {
+        try {
+            CameraManager cm = context.getSystemService(CameraManager.class);
+            for (String id : cm.getCameraIdList()) {
+                Integer f = cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
+                if (f != null && f == facing) return id;
+            }
+        } catch (CameraAccessException | RuntimeException ignored) { }
+        return null;
     }
 
     private String cameraId;
@@ -45,8 +65,8 @@ final class CameraSource implements VideoEncoder.Source {
 
     @Override public int frameRate(int wanted) throws Exception {
         CameraManager cm = context.getSystemService(CameraManager.class);
-        cameraId = pick(cm);
-        if (cameraId == null) throw new IllegalStateException("No " + (front ? "front" : "back") + " camera found.");
+        cameraId = find(context, facing);
+        if (cameraId == null) throw new VideoEncoder.SourceLost("No " + facingName() + " found.");
         range = pickRange(cm.getCameraCharacteristics(cameraId), wanted);
         return range.getUpper();
     }
@@ -58,12 +78,28 @@ final class CameraSource implements VideoEncoder.Source {
         String id = cameraId;
         CameraCharacteristics cc = cm.getCameraCharacteristics(id);
         StreamConfigurationMap map = cc.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-        boolean sizeOk = false;
-        if (map != null)
-            for (Size s : map.getOutputSizes(MediaCodec.class))
-                if (s.getWidth() == width && s.getHeight() == height) sizeOk = true;
-        if (!sizeOk) throw new IllegalStateException("Camera " + id + " cannot give " + width + "x" + height + " to the encoder.");
-        described = (front ? "front" : "back") + " camera " + id + ", " + range.getLower() + "-" + range.getUpper() + " fps";
+        if (map == null) throw new IllegalStateException("Camera " + id + " lists no picture sizes.");
+        boolean direct = false;
+        Size[] codecSizes = map.getOutputSizes(MediaCodec.class);
+        if (codecSizes != null)
+            for (Size s : codecSizes) if (s.getWidth() == width && s.getHeight() == height) direct = true;
+        Surface into = target;
+        String size = width + "x" + height;
+        if (!direct) {          // e.g. a receiver at 720x480: the largest size it has, fitted in by OpenGL
+            Size best = null;
+            for (Size s : map.getOutputSizes(android.graphics.SurfaceTexture.class)) {
+                long a = (long) s.getWidth() * s.getHeight();
+                boolean fits = s.getWidth() <= width && s.getHeight() <= height;
+                if (best == null || (fits && (a > (long) best.getWidth() * best.getHeight()
+                        || best.getWidth() > width || best.getHeight() > height))) best = s;
+            }
+            if (best == null) throw new IllegalStateException("Camera " + id + " lists no picture sizes.");
+            scaler = new GlScaler(target, width, height, best.getWidth(), best.getHeight());
+            into = scaler.input();
+            size = best.getWidth() + "x" + best.getHeight() + " fitted into " + width + "x" + height;
+        }
+        final Surface out = into;
+        described = facingName() + " " + id + ", " + size + ", " + range.getLower() + "-" + range.getUpper() + " fps";
 
         thread = new HandlerThread("camera");
         thread.start();
@@ -74,13 +110,13 @@ final class CameraSource implements VideoEncoder.Source {
                 if (stopped) { d.close(); return; }
                 try {
                     CaptureRequest.Builder rb = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
-                    rb.addTarget(target);
+                    rb.addTarget(out);
                     rb.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range);
                     rb.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
                     rb.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_FAST);
                     rb.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_FAST);
                     SessionConfiguration sc = new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
-                            Collections.singletonList(new OutputConfiguration(target)), h::post,
+                            Collections.singletonList(new OutputConfiguration(out)), h::post,
                             new CameraCaptureSession.StateCallback() {
                                 @Override public void onConfigured(CameraCaptureSession s) {
                                     session = s;
@@ -112,15 +148,6 @@ final class CameraSource implements VideoEncoder.Source {
         }, h);
     }
 
-    private String pick(CameraManager cm) throws CameraAccessException {
-        int want = front ? CameraCharacteristics.LENS_FACING_FRONT : CameraCharacteristics.LENS_FACING_BACK;
-        for (String id : cm.getCameraIdList()) {
-            Integer facing = cm.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING);
-            if (facing != null && facing == want) return id;      // the first one is the main camera
-        }
-        return null;
-    }
-
     /** A fixed range at the wanted rate if there is one, else the widest ending there, else a fixed 30. */
     private static Range<Integer> pickRange(CameraCharacteristics cc, int fps) {
         Range<Integer>[] ranges = cc.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
@@ -143,5 +170,6 @@ final class CameraSource implements VideoEncoder.Source {
         CameraDevice d = device;
         if (d != null) try { d.close(); } catch (RuntimeException ignored) { }
         if (thread != null) thread.quitSafely();
+        if (scaler != null) { scaler.release(); scaler = null; }
     }
 }

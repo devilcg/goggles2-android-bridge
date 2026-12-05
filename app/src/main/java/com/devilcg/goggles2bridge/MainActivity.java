@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Find DJI Goggles 2 / Integra on USB (through a hub's USB-A port), ask for permission, run the Virtual Flight
-// handshake and send a picture: the test picture (phase 1) or a phone camera (phase 2). Refuses more than one
-// DJI 2ca3:0020 device (Goggles 3 shares the id). The millisecond clock is the same one the test picture draws:
-// photograph the phone and the goggles' view together to read the delay.
+// Two steps on screen: (1) video source - an analog 5.8 GHz receiver (UVC) if one is plugged in, else the
+// phone's camera; (2) goggles - DJI Goggles 2 / Integra on USB (through a hub's USB-A port), Virtual Flight
+// handshake, then sending. Refuses more than one DJI 2ca3:0020 device (Goggles 3 shares the id).
+// The gear opens the developer panel: picture override (test picture with a millisecond clock, cameras),
+// resolution, encoder numbers and the log.
 package com.devilcg.goggles2bridge;
 
 import android.Manifest;
@@ -12,11 +13,11 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.hardware.usb.UsbDevice;
@@ -31,6 +32,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -42,25 +44,34 @@ import java.util.function.IntConsumer;
 public class MainActivity extends Activity implements Bridge.Listener {
     private static final String ACTION_PERMISSION = "com.devilcg.goggles2bridge.USB_PERMISSION";
     private static final int FPS = 60;
+    private static final int REQ_CAMERA_SOURCE = 1;
 
-    // colours: AERORUSH FPV orange on near-black, like the club logo
+    // AERORUSH FPV orange on near-black, like the club logo
     private static final int BG = 0xFF0E0E10, CARD = 0xFF18181C, CARD2 = 0xFF24242A, TEXT = 0xFFF4F2EF,
-            MUTED = 0xFF8F8C95, PINK = 0xFFF08E45, PURPLE = 0xFFE5572E, GREEN = 0xFF3DDC97,
-            YELLOW = 0xFFFFD54F, RED = 0xFFFF5C6C;
+            MUTED = 0xFF8F8C95, ORANGE = 0xFFF08E45, GREEN = 0xFF3DDC97, YELLOW = 0xFFFFD54F, RED = 0xFFFF5C6C;
 
-    private static final String[] SOURCES = {"Test picture", "Back camera", "Front camera"};
+    /** Picture override in the developer panel. AUTO: receiver if plugged in, else the back camera. */
+    private static final int AUTO = 0, TEST = 1, BACK = 2, FRONT = 3;
+    private static final String[] PICTURES = {"Auto", "Test", "Back cam", "Front cam"};
     private static final String[] SIZES = {"720p", "1080p"};
 
-    private UsbManager usb;
-    private Bridge bridge;
-    private int source = 1;             // back camera
-    private boolean hd720 = true;       // 1280x720 (default): Goggles 2 shows it, and fast motion has no blocks, unlike 1080p
+    /** What the source step settled on. */
+    private enum Kind { NONE, RECEIVER, USB_CAMERA, BACK_CAMERA, FRONT_CAMERA, TEST_PICTURE }
 
-    private TextView clock, statusText, startButton, logView, logToggle, hint;
-    private View statusDot, budgetFill;
-    private LinearLayout sourcePicker, sizePicker;
-    private TextView[] sourceTabs = new TextView[SOURCES.length], sizeTabs = new TextView[SIZES.length];
-    private TextView vFps, vMbps, vStep, vKey, vP, vDropped, budgetText;
+    private UsbManager usb;
+    private SharedPreferences prefs;
+    private Bridge bridge;
+    private int picture = AUTO;
+    private boolean hd720 = true;       // 1280x720 (default): Goggles 2 shows it, and fast motion has no blocks, unlike 1080p
+    private Kind kind = Kind.NONE;
+    private UsbDevice receiverDevice;
+    private boolean startAfterSource;   // the goggles step was pressed first: start once the source is ready
+
+    private Step sourceStep, gogglesStep;
+    private TextView clock, hint, logView, logToggle, vFps, vMbps, vStep, vKey, vP, vDropped, budgetText;
+    private View budgetFill;
+    private LinearLayout devPanel, picturePicker, sizePicker;
+    private final TextView[] pictureTabs = new TextView[PICTURES.length], sizeTabs = new TextView[SIZES.length];
     private final ArrayDeque<String> lines = new ArrayDeque<>();
     private boolean logOpen;
 
@@ -70,16 +81,32 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             String a = i.getAction();
+            UsbDevice d = i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
             if (ACTION_PERMISSION.equals(a)) {
-                UsbDevice d = i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
-                if (i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && d != null) begin(d);
-                else { say("USB permission was not given."); setStatus("Idle", MUTED); }
-            } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(a)) {
-                UsbDevice d = i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
-                if (d != null && d.getVendorId() == GogglesLink.VENDOR_ID && bridge != null) {
+                boolean ok = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && d != null;
+                if (d != null && d.getVendorId() == GogglesLink.VENDOR_ID) {
+                    if (ok) begin(d);
+                    else { say("USB permission for the goggles was not given."); gogglesStep.set(Step.IDLE, "Goggles", "USB permission not given. Tap to try again."); }
+                } else {
+                    if (ok) receiverReady(d);
+                    else { say("USB permission for the receiver was not given."); sourceStep.set(Step.ERROR, "Video source", "USB permission not given. Tap to try again."); }
+                }
+            } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(a) && d != null) {
+                if (d.getVendorId() == GogglesLink.VENDOR_ID && bridge != null) {
                     say("Goggles unplugged.");
                     bridge.stop();
+                } else if (receiverDevice != null && d.getDeviceName().equals(receiverDevice.getDeviceName())) {
+                    say("Receiver unplugged.");
+                    receiverDevice = null;
+                    if (bridge == null) {
+                        kind = Kind.NONE;
+                        sourceStep.set(Step.IDLE, "Video source", "Receiver unplugged. Tap to connect.");
+                    }
                 }
+            } else if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(a) && d != null && bridge == null
+                    && d.getVendorId() != GogglesLink.VENDOR_ID && UvcSource.find(usb) != null && picture == AUTO) {
+                say("USB video device plugged in: " + UvcSource.name(d));
+                connectSource();
             }
         }
     };
@@ -90,23 +117,35 @@ public class MainActivity extends Activity implements Bridge.Listener {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         usb = (UsbManager) getSystemService(USB_SERVICE);
+        prefs = getSharedPreferences("bridge", MODE_PRIVATE);
+        picture = prefs.getInt("picture", AUTO);
+        hd720 = prefs.getBoolean("hd720", true);
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(20);
-        col.setPadding(pad, dp(12), pad, dp(28));
-
+        col.setPadding(dp(20), dp(12), dp(20), dp(28));
         col.addView(header());
-        col.addView(clockCard(), gap(16));
-        col.addView(pickers(), gap(12));
-        col.addView(startButton(), gap(16));
-        col.addView(statsGrid(), gap(16));
-        col.addView(budgetBar(), gap(12));
-        hint = label("Phone → USB-C hub → USB-A to USB-C cable → goggles.\nOpen More › DJI Virtual Flight on the goggles first.",
-                13, MUTED);
+
+        sourceStep = new Step("1", "Video source", "Tap to connect the analog receiver (or the phone camera).", v -> connectSource());
+        gogglesStep = new Step("2", "Goggles", "Tap to connect. Open More › DJI Virtual Flight on the goggles first.", v -> toggleGoggles());
+        col.addView(sourceStep.view, gap(20));
+        col.addView(gogglesStep.view, gap(12));
+
+        hint = label("Phone → USB-C hub → receiver and goggles (goggles with a USB-A to USB-C cable).", 13, MUTED);
         hint.setLineSpacing(dp(3), 1f);
-        col.addView(card(hint), gap(12));
-        col.addView(logCard(), gap(12));
+        hint.setPadding(dp(6), 0, dp(6), 0);
+        col.addView(hint, gap(16));
+
+        devPanel = new LinearLayout(this);
+        devPanel.setOrientation(LinearLayout.VERTICAL);
+        devPanel.addView(caps("Developer"), gap(0));
+        devPanel.addView(clockCard(), gap(10));
+        devPanel.addView(pickers(), gap(12));
+        devPanel.addView(statsGrid(), gap(12));
+        devPanel.addView(budgetBar(), gap(12));
+        devPanel.addView(logCard(), gap(12));
+        devPanel.setVisibility(prefs.getBoolean("dev", false) ? View.VISIBLE : View.GONE);
+        col.addView(devPanel, gap(24));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(BG);
@@ -121,26 +160,72 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
         IntentFilter f = new IntentFilter(ACTION_PERMISSION);
         f.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
+        f.addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(receiver, f);
 
         Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
             @Override public void doFrame(long t) {
-                long ms = SystemClock.elapsedRealtime() - CLOCK_START;
-                clock.setText(String.format(Locale.US, "%d.%03d", ms / 1000, ms % 1000));
+                if (devPanel.getVisibility() == View.VISIBLE) {
+                    long ms = SystemClock.elapsedRealtime() - CLOCK_START;
+                    clock.setText(String.format(Locale.US, "%d.%03d", ms / 1000, ms % 1000));
+                }
                 Choreographer.getInstance().postFrameCallback(this);
             }
         });
-        setStatus("Idle", MUTED);
         clearMetrics();
         say("Ready.");
-        if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(getIntent().getAction())) say("Goggles attached.");
+        if (UvcSource.find(usb) != null && picture == AUTO) connectSource();   // receiver already plugged in
+    }
+
+    /** One numbered step: a round badge (grey / orange / green / red), a title and a line under it. */
+    private final class Step {
+        static final int IDLE = 0, BUSY = 1, OK = 2, ERROR = 3;
+        final LinearLayout view = new LinearLayout(MainActivity.this);
+        final TextView badge, title, line;
+        final String number;
+
+        Step(String number, String t, String l, View.OnClickListener click) {
+            this.number = number;
+            view.setGravity(Gravity.CENTER_VERTICAL);
+            view.setPadding(dp(16), dp(18), dp(18), dp(18));
+            view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), round(CARD, 22), null));
+            view.setOnClickListener(click);
+            badge = label(number, 20, Color.WHITE);
+            badge.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            badge.setGravity(Gravity.CENTER);
+            view.addView(badge, new LinearLayout.LayoutParams(dp(52), dp(52)));
+            LinearLayout texts = new LinearLayout(MainActivity.this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            texts.setPadding(dp(16), 0, dp(8), 0);
+            title = label(t, 19, TEXT);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            texts.addView(title);
+            line = label(l, 13, MUTED);
+            line.setPadding(0, dp(3), 0, 0);
+            texts.addView(line);
+            view.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            view.addView(label("›", 28, MUTED));
+            set(IDLE, t, l);
+        }
+
+        void set(int state, String t, String l) {
+            runOnUiThread(() -> {
+                int c = state == OK ? GREEN : state == BUSY ? ORANGE : state == ERROR ? RED : CARD2;
+                badge.setBackground(round(c, 50));
+                badge.setTextColor(state == IDLE ? MUTED : state == OK ? BG : Color.WHITE);
+                badge.setText(state == OK ? "✓" : state == ERROR ? "!" : number);
+                title.setText(t);
+                line.setText(l);
+                line.setTextColor(state == ERROR ? RED : MUTED);
+            });
+        }
     }
 
     private View header() {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        android.widget.ImageView logo = new android.widget.ImageView(this);
+        ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_aerorush_mark);
         logo.setPadding(dp(8), dp(8), dp(8), dp(8));
         logo.setBackground(round(CARD, 14));
@@ -152,21 +237,17 @@ public class MainActivity extends Activity implements Bridge.Listener {
         TextView title = label("Goggles Bridge", 26, TEXT);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         titles.addView(title);
-        titles.addView(label("AERORUSH FPV  ·  DJI Goggles 2 / Integra", 13, MUTED));
+        titles.addView(label("AERORUSH FPV  ·  analog → DJI Goggles 2", 13, MUTED));
         row.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        LinearLayout pill = new LinearLayout(this);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding(dp(12), dp(7), dp(14), dp(7));
-        pill.setBackground(round(CARD2, 50));
-        statusDot = new View(this);
-        statusDot.setBackground(round(MUTED, 50));
-        pill.addView(statusDot, new LinearLayout.LayoutParams(dp(9), dp(9)));
-        statusText = label("Idle", 13, TEXT);
-        statusText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        statusText.setPadding(dp(8), 0, 0, 0);
-        pill.addView(statusText);
-        row.addView(pill);
+        TextView gear = label("⚙", 24, MUTED);
+        gear.setGravity(Gravity.CENTER);
+        gear.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), round(CARD, 50), null));
+        gear.setOnClickListener(v -> {
+            boolean open = devPanel.getVisibility() != View.VISIBLE;
+            devPanel.setVisibility(open ? View.VISIBLE : View.GONE);
+            prefs.edit().putBoolean("dev", open).apply();
+        });
+        row.addView(gear, new LinearLayout.LayoutParams(dp(46), dp(46)));
         return row;
     }
 
@@ -177,11 +258,11 @@ public class MainActivity extends Activity implements Bridge.Listener {
         c.addView(caps("Latency clock"));
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        clock = label("0.000", 54, YELLOW);
+        clock = label("0.000", 48, YELLOW);
         clock.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         row.addView(clock);
-        TextView unit = label(" s", 22, YELLOW);
-        unit.setPadding(0, 0, 0, dp(10));
+        TextView unit = label(" s", 20, YELLOW);
+        unit.setPadding(0, 0, 0, dp(9));
         row.addView(unit);
         c.addView(row);
         TextView cap = label("The test picture shows the same clock. Photograph both to read the delay.", 12, MUTED);
@@ -194,22 +275,20 @@ public class MainActivity extends Activity implements Bridge.Listener {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.addView(caps("Picture"));
-        sourcePicker = segmented(SOURCES, sourceTabs, source, i -> source = i);
-        c.addView(sourcePicker, gap(8));
+        picturePicker = segmented(PICTURES, pictureTabs, picture, i -> {
+            picture = i;
+            prefs.edit().putInt("picture", i).apply();
+            kind = Kind.NONE;
+            sourceStep.set(Step.IDLE, "Video source", "Tap to connect.");
+        });
+        c.addView(picturePicker, gap(8));
         c.addView(caps("Resolution"), gap(14));
-        sizePicker = segmented(SIZES, sizeTabs, hd720 ? 0 : 1, i -> hd720 = i == 0);
+        sizePicker = segmented(SIZES, sizeTabs, hd720 ? 0 : 1, i -> {
+            hd720 = i == 0;
+            prefs.edit().putBoolean("hd720", hd720).apply();
+        });
         c.addView(sizePicker, gap(8));
         return card(c);
-    }
-
-    private View startButton() {
-        startButton = label("", 17, Color.WHITE);
-        startButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        startButton.setGravity(Gravity.CENTER);
-        startButton.setOnClickListener(v -> toggle());
-        showRunning(false);
-        startButton.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
-        return startButton;
     }
 
     private View statsGrid() {
@@ -232,7 +311,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(dp(14), dp(12), dp(14), dp(12));
         t.setBackground(round(CARD, 16));
-        TextView v = label("–", 24, TEXT);
+        TextView v = label("–", 22, TEXT);
         v.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         t.addView(v);
         t.addView(label(name, 12, MUTED));
@@ -256,7 +335,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
         budgetFill = new View(this);
         budgetFill.setBackground(round(GREEN, 50));
         track.addView(budgetFill, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
-        c.addView(track, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8)) {{ topMargin = dp(10); }});
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(8));
+        lp.topMargin = dp(10);
+        c.addView(track, lp);
         return card(c);
     }
 
@@ -266,8 +347,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(caps("Log"), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        logToggle = label("Show", 13, PINK);
-        logToggle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        logToggle = label("Show", 13, ORANGE);
         top.addView(logToggle);
         top.setOnClickListener(v -> {
             logOpen = !logOpen;
@@ -275,7 +355,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
             logToggle.setText(logOpen ? "Hide" : "Show");
         });
         c.addView(top);
-        logView = label("", 11, 0xFFC9CFE0);
+        logView = label("", 11, 0xFFC9C6CF);
         logView.setTypeface(Typeface.MONOSPACE);
         logView.setLineSpacing(dp(2), 1f);
         logView.setTextIsSelectable(true);
@@ -308,7 +388,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private void select(TextView[] tabs, int idx) {
         for (int i = 0; i < tabs.length; i++) {
             boolean on = i == idx;
-            tabs[i].setBackground(on ? round(PINK, 11) : null);
+            tabs[i].setBackground(on ? round(ORANGE, 11) : null);
             tabs[i].setTextColor(on ? Color.WHITE : MUTED);
             tabs[i].setTypeface(Typeface.create("sans-serif-medium", on ? Typeface.BOLD : Typeface.NORMAL));
         }
@@ -355,30 +435,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
         return f;
     }
 
-    private void showRunning(boolean on) {
-        Drawable bg;
-        if (on) {
-            bg = round(0xFF2A3150, 18);
-            startButton.setText("Stop");
-            startButton.setTextColor(RED);
-        } else {
-            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{PINK, PURPLE});
-            g.setCornerRadius(dp(18));
-            bg = g;
-            startButton.setText("Connect & send");
-            startButton.setTextColor(Color.WHITE);
-        }
-        startButton.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), bg, null));
+    private void lockPickers(boolean on) {
         float a = on ? 0.45f : 1f;
-        if (sourcePicker != null) sourcePicker.setAlpha(a);
-        if (sizePicker != null) sizePicker.setAlpha(a);
-    }
-
-    private void setStatus(String s, int color) {
-        runOnUiThread(() -> {
-            statusText.setText(s);
-            statusDot.setBackground(round(color, 50));
-        });
+        picturePicker.setAlpha(a);
+        sizePicker.setAlpha(a);
     }
 
     private void clearMetrics() {
@@ -388,72 +448,128 @@ public class MainActivity extends Activity implements Bridge.Listener {
         budgetFill.requestLayout();
     }
 
-    // ---------------------------------------------------------------- actions
+    private boolean needCamera() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) return false;
+        requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA_SOURCE);
+        return true;
+    }
+
+    private void askUsb(UsbDevice d) {
+        int flags = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
+        Intent i = new Intent(ACTION_PERMISSION).setPackage(getPackageName());
+        usb.requestPermission(d, PendingIntent.getBroadcast(this, d.getDeviceId(), i, flags));
+    }
+
+    // ---------------------------------------------------------------- step 1: video source
+
+    /** Settles the picture source. Receivers are USB video devices: Android asks for the camera permission
+     *  before it lets an app open one. */
+    private void connectSource() {
+        if (bridge != null) return;                      // stop first to change the source
+        if (picture == TEST) { sourceReady(Kind.TEST_PICTURE, "Test picture", "Moving bar and the latency clock."); return; }
+        if (needCamera()) return;
+        if (picture == BACK) { sourceReady(Kind.BACK_CAMERA, "Phone back camera", "Chosen in the developer panel."); return; }
+        if (picture == FRONT) { sourceReady(Kind.FRONT_CAMERA, "Phone front camera", "Chosen in the developer panel."); return; }
+        UsbDevice r = UvcSource.find(usb);
+        if (r != null) {
+            receiverDevice = r;
+            sourceStep.set(Step.BUSY, "Video source", "Found " + UvcSource.name(r) + ". Allow USB access.");
+            if (usb.hasPermission(r)) receiverReady(r);
+            else askUsb(r);
+            return;
+        }
+        if (CameraSource.find(this, CameraSource.EXTERNAL) != null) {
+            sourceReady(Kind.USB_CAMERA, "USB camera", "Android offers a USB camera; used as the receiver.");
+            return;
+        }
+        sourceReady(Kind.BACK_CAMERA, "Phone camera", "No analog receiver found, so the back camera is used. "
+                + "Plug the receiver into the hub and tap again.");
+    }
+
+    private void receiverReady(UsbDevice d) {
+        receiverDevice = d;
+        sourceReady(Kind.RECEIVER, "Analog receiver", UvcSource.name(d) + " ready.");
+    }
+
+    private void sourceReady(Kind k, String title, String line) {
+        kind = k;
+        sourceStep.set(Step.OK, title, line);
+        say("Video source: " + title + ". " + line);
+        if (startAfterSource) {
+            startAfterSource = false;
+            toggleGoggles();
+        }
+    }
 
     private VideoEncoder.Source newSource() {
-        return source == 0 ? new PatternSource() : new CameraSource(this, source == 2);
+        switch (kind) {
+            case TEST_PICTURE: return new PatternSource();
+            case RECEIVER: return new UvcSource(this, receiverDevice);
+            case USB_CAMERA: return new CameraSource(this, CameraSource.EXTERNAL);
+            case FRONT_CAMERA: return new CameraSource(this, CameraSource.FRONT);
+            default: return new CameraSource(this, CameraSource.BACK);
+        }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) toggle();
-        else say("Camera permission was not given.");
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            if (code == REQ_CAMERA_SOURCE) connectSource();
+        } else {
+            startAfterSource = false;
+            sourceStep.set(Step.ERROR, "Video source", "Camera permission is needed for cameras and receivers.");
+        }
     }
 
-    private void toggle() {
+    // ---------------------------------------------------------------- step 2: goggles
+
+    private void toggleGoggles() {
         if (bridge != null) {
             bridge.stop();
             return;
         }
-        if (source != 0 && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.CAMERA}, 1);
+        if (kind == Kind.NONE) {                         // source first, then come back here
+            startAfterSource = true;
+            connectSource();
             return;
         }
         List<UsbDevice> found = GogglesLink.djiDevices(usb);
         if (found.isEmpty()) {
-            problem("No goggles on USB. Check: goggles on; a data cable; the goggles in a USB-A port of the hub "
-                    + "(a USB-C to USB-C cable can make the goggles the host, then the phone sees nothing).");
+            problem("No goggles on USB. Goggles on? Data cable? Use a USB-A port of the hub "
+                    + "(with a USB-C to USB-C cable the goggles can become the host and the phone sees nothing).");
             return;
         }
         if (found.size() > 1) {
             problem(found.size() + " DJI devices with USB id 2ca3:0020 are connected. Goggles 3 uses the same id, "
-                    + "so the app does not guess. Unplug the other one. Nothing was sent.");
+                    + "so the app does not guess. Unplug the other one.");
             return;
         }
         UsbDevice d = found.get(0);
         if (GogglesLink.controlInterface(d) == null) {
-            problem("This DJI device has no Virtual Flight interface (MI_04). Nothing was sent.");
+            problem("This DJI device has no Virtual Flight interface (MI_04).");
             return;
         }
-        setStatus("Connecting", YELLOW);
+        gogglesStep.set(Step.BUSY, "Goggles", "Allow USB access…");
         if (usb.hasPermission(d)) begin(d);
-        else {
-            int flags = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
-            Intent i = new Intent(ACTION_PERMISSION).setPackage(getPackageName());
-            usb.requestPermission(d, PendingIntent.getBroadcast(this, 0, i, flags));
-            say("Asking for USB permission...");
-        }
+        else askUsb(d);
     }
 
     private void problem(String s) {
         say(s);
-        setStatus("Check cable", RED);
-        hint.setText(s);
-        hint.setTextColor(RED);
+        gogglesStep.set(Step.ERROR, "Goggles", s);
     }
 
     private void begin(UsbDevice d) {
         try {
             GogglesLink link = new GogglesLink(usb, d);
             say("Opened " + d.getDeviceName() + " (interface 4).");
+            boolean phoneCam = kind == Kind.BACK_CAMERA || kind == Kind.FRONT_CAMERA;
             // Fold4 cameras at 1080p: P-frames of 59-72 KB at 6-5 Mbps, settled at 2.5 Mbps / QP 46
             bridge = new Bridge(link, hd720 ? 1280 : 1920, hd720 ? 720 : 1080, FPS,
-                    source == 0 || hd720 ? 0 : 3, this::newSource, this);
+                    phoneCam && !hd720 ? 3 : 0, this::newSource, this);
             bridge.start();
-            setStatus("Waiting for goggles", YELLOW);
-            hint.setTextColor(MUTED);
-            hint.setText("Open More › DJI Virtual Flight on the goggles.");
+            gogglesStep.set(Step.BUSY, "Goggles", "Waiting for Virtual Flight on the goggles…");
             clearMetrics();
-            showRunning(true);
+            lockPickers(true);
         } catch (Exception e) {
             problem("Could not open the goggles: " + e.getMessage());
         }
@@ -471,15 +587,21 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     // ---------------------------------------------------------------- Bridge.Listener
 
-    @Override public void status(String line) { say(line); }
+    @Override public void status(String line) {
+        say(line);
+        if (line.contains("trying the picture again"))
+            sourceStep.set(Step.BUSY, "Video source", "Picture paused; trying again…");
+        if (line.startsWith("Encoder step"))
+            runOnUiThread(() -> sourceStep.set(Step.OK, sourceStep.title.getText().toString(), "Sending."));
+    }
 
     @Override public void connected(String goggles) {
-        setStatus("Live", GREEN);
-        runOnUiThread(() -> hint.setText("Sending to " + goggles + ". Pick the picture and size before starting; "
-                + "stop to change them."));
+        gogglesStep.set(Step.OK, "Live · " + goggles, "Sending. Tap to stop.");
     }
 
     @Override public void metrics(Bridge.Metrics m) {
+        gogglesStep.set(Step.OK, "Live", String.format(Locale.US, "%.0f fps · %.1f Mbps · %dx%d · tap to stop",
+                m.fps, m.mbps, m.width, m.height));
         runOnUiThread(() -> {
             vFps.setText(String.format(Locale.US, "%.0f", m.fps));
             vMbps.setText(String.format(Locale.US, "%.1f", m.mbps));
@@ -502,12 +624,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
         say(why);
         runOnUiThread(() -> {
             bridge = null;
-            showRunning(false);
-            boolean plain = "Stopped.".equals(why);
-            setStatus(plain ? "Idle" : "Stopped", plain ? MUTED : RED);
-            hint.setTextColor(plain ? MUTED : RED);
-            hint.setText(plain ? "Phone → USB-C hub → USB-A to USB-C cable → goggles.\nOpen More › DJI Virtual Flight on the goggles first."
-                    : why);
+            lockPickers(false);
+            if ("Stopped.".equals(why)) gogglesStep.set(Step.IDLE, "Goggles", "Stopped. Tap to connect again.");
+            else gogglesStep.set(Step.ERROR, "Goggles", why);
         });
     }
 

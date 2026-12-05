@@ -21,5 +21,7 @@ android {
 }
 
 dependencies {
+    // userspace UVC driver for analog receivers (libuvc + libusb, prebuilt for arm64 / armv7), Apache-2.0
+    implementation 'com.github.jiangdongguo.AndroidUSBCamera:libuvc:3.3.3'
     testImplementation 'junit:junit:4.13.2'
 }
