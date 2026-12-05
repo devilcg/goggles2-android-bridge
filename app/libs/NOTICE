@@ -1,0 +1,8 @@
+libuvc-3.2.9.aar
+
+From AndroidUSBCamera (https://github.com/jiangdongguo/AndroidUSBCamera), module libuvc,
+file libuvc/aar/libuvc-3.2.9.aar, commit 426ed0a. Copyright 2017-2023 Jiangdongguo.
+Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).
+Based on UVCCamera by saki (t_saki@serenegiant.com), Apache-2.0. The native libraries inside include
+libuvc (BSD), libusb (LGPL-2.1) and libjpeg-turbo (BSD-style); see the upstream repository for their
+license files and source code.
