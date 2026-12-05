@@ -117,6 +117,12 @@ phone app: **no computer**.
 </p>
 <p align="center"><sub>Running (Bangguseok AR web version): the gates come from real marker detection on the floor markers. This app draws the same gates, OSD and race mode, over the drone video. Left: practice just after the start gate; right: race countdown with a false start.</sub></p>
 
+<p align="center">
+  <img src="docs/media/mr-kit-room.png" width="49%" alt="Room basic course with the gate kit">
+  <img src="docs/media/mr-kit-desk.png" width="49%" alt="Desk basic course, small gate kit">
+</p>
+<p align="center"><sub>The old courses with the gate kit: Room basic (four 20 cm markers, left) and Desk basic (one 10 cm marker, small gates, right). Real marker detection.</sub></p>
+
 ```
 [drone camera] ─5.8 GHz─ [receiver (UVC)] ── phone: find markers → draw gates + OSD → H.264 ── [DJI Goggles 2]
 ```
@@ -149,7 +155,9 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
     10 s, then the next countdown.
   - Tap the card while flying to reset the lap or race.
 - **Courses**: default **AERORUSH Room Circuit 01** (15.4 m, 7 gates, about 4.2 × 6.4 m, six 20 cm markers on the
-  floor as in the map) plus the 22 courses of the AR repository (their square frames show as square LED gates). Print
+  floor as in the map) plus the 22 courses of the AR repository, **all now built from the gate kit with a racing line**
+  (gate 1 a pole ring START; floating gates hexagon / cube / ring / LED, floor gates cube / checker ring / LED; each
+  opening sized to the old frame, so desk courses get small gates). Print
   markers with *Print markers* on the [web version](https://devilcg.github.io/bangguseok-drone-ar/) or
   `python mr_gates.py --print-markers --course courses/aerorush_room01.json`.
 - **Lens**: no calibration; the focal length comes from a field of view: phone camera 70°, receiver 110° by default.

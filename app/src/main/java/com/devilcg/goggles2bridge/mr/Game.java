@@ -163,17 +163,20 @@ public final class Game {
 
     private void fly(double[] cam, double now) {
         List<Gate> g = course.gates;
-        if (g.isEmpty() || phase == Phase.WAITING || phase == Phase.FINISHED) return;
+        if (g.isEmpty()) return;
+        boolean[] hit = new boolean[g.size()];          // every gate follows the camera, so gates close together
+        for (int i = 0; i < hit.length; i++) hit[i] = g.get(i).crossed(cam);   // still see their crossing
+        if (phase == Phase.WAITING || phase == Phase.FINISHED) return;
         if (phase == Phase.COUNTDOWN) {                      // crossing the start before GO
-            if (g.get(0).checkPass(cam)) {
-                g.get(0).passed = false;
+            if (hit[0]) {
                 countStart = now;
                 say("FALSE START", false, now);
             }
             return;
         }
         int target = nextGate();
-        if (!g.get(target).checkPass(cam)) return;
+        if (!hit[target]) return;
+        g.get(target).passed = true;
         if (!started) {
             started = true;
             lap = 1;

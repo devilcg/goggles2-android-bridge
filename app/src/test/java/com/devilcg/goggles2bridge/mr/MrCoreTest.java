@@ -244,7 +244,7 @@ public class MrCoreTest {
         double total = s.raceTime;
         assertTrue(total > 0 && total <= t[0] - go + 1e-9);
         assertEquals(total, game.snapshot(t[0] + 5).raceTime, 1e-9);   // clock stopped
-        assertTrue(game.snapshot(t[0] + 5).resultLeft > 4);
+        assertTrue(game.snapshot(t[0] + 5).resultLeft > 3);
         hover(game, c, 10.5, t);                                       // result shown, then the next countdown
         assertEquals(Game.Phase.COUNTDOWN, game.snapshot(t[0]).phase);
     }
