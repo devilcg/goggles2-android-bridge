@@ -9,6 +9,7 @@ public final class Gate {
     final double[] base, u, n;     // base: on the floor under the gate centre
     final double zc, size, w, h;   // centre height, main size (m); w, h for frame / square
     final double hexR, zcTop;      // double: hexagon radius, centre height of the top square
+    final double k;                // size against the kit's default (bands, poles, stands and tubes scale with it)
     final boolean anyFrame;        // double: the hexagon counts too
     boolean passed;
     private Double lastSide;
@@ -33,8 +34,9 @@ public final class Gate {
         zc = (Double.isNaN(s.zc) ? defZc : s.zc) * scale;
         if ("frame".equals(type)) { w = s.w * scale; h = s.h * scale; }
         else { w = size; h = size; }
-        hexR = 0.26 * scale * (size / (0.46 * scale));
-        zcTop = zc + hexR * 0.87 + size / 2 + 0.03 * scale;
+        k = "flag".equals(type) ? zc / 0.95 : "frame".equals(type) ? Math.max(w, h) / 0.5 : size / defSize;
+        hexR = 0.26 * size / 0.46;
+        zcTop = zc + hexR * 0.87 + size / 2 + 0.03 * k;
         anyFrame = "any".equals(s.take);
     }
 
@@ -50,43 +52,47 @@ public final class Gate {
     /** Highest point, for labels above the gate. */
     public double top() {
         switch (type) {
-            case "ring": return zc + size / 2 + 0.12;
-            case "double": return zcTop + size / 2 + 0.05;
-            case "flag": return zc + 0.08;
-            case "hex": return zc + size / 2 * 0.87 + 0.05;
-            case "cube": return zc + size / 2 + 0.2;
-            default: return zc + h / 2 + 0.05;
+            case "ring": return zc + size / 2 + 0.12 * k;
+            case "double": return zcTop + size / 2 + 0.05 * k;
+            case "flag": return zc + 0.08 * k;
+            case "hex": return zc + size / 2 * 0.87 + 0.05 * k;
+            case "cube": return zc + size / 2 + 0.2 * k;
+            default: return zc + h / 2 + 0.05 * k;
         }
     }
 
     /** Is (s across, z height) inside the opening? s from the gate centre line, z from the floor. */
     boolean inOpening(double s, double z) {
         switch (type) {
-            case "ring": return circle(s, z - zc, size / 2 - 0.06);
-            case "small": return circle(s, z - zc, size / 2 - 0.03);
+            case "ring": return circle(s, z - zc, size / 2 - 0.06 * k);
+            case "small": return circle(s, z - zc, size / 2 - 0.03 * k);
             case "hex": return circle(s, z - zc, size / 2 * 0.86);
-            case "cube": return Math.abs(s) < size / 2 - 0.055 && Math.abs(z - zc) < size / 2 - 0.055;
+            case "cube": return Math.abs(s) < size / 2 - 0.055 * k && Math.abs(z - zc) < size / 2 - 0.055 * k;
             case "double":
-                if (Math.abs(s) < size / 2 - 0.03 && Math.abs(z - zcTop) < size / 2 - 0.03) return true;
+                if (Math.abs(s) < size / 2 - 0.03 * k && Math.abs(z - zcTop) < size / 2 - 0.03 * k) return true;
                 return anyFrame && circle(s, z - zc, hexR * 0.86);
-            case "flag": return s > 0.05 && s < size && z > 0 && z < 1.6;
+            case "flag": return s > 0.05 * k && s < size && z > 0 && z < 1.7 * zc;
             default: return Math.abs(s) < w / 2 && Math.abs(z - zc) < h / 2;
         }
     }
 
     private static boolean circle(double s, double dz, double r) { return s * s + dz * dz < r * r; }
 
-    /** True once, when the camera crosses the gate plane inside the opening (either direction). */
-    boolean checkPass(double[] cam) {
+    /** Did the camera cross the gate plane inside the opening since the last call (either direction)? Updates the
+     *  side every call, so gates close together still see their crossing. */
+    boolean crossed(double[] cam) {
         double[] d = V.sub(cam, base);
         double side = V.dot(d, n);
         boolean crossed = lastSide != null && (lastSide < 0) != (side < 0);
         lastSide = side;
-        if (crossed && inOpening(V.dot(d, u), cam[2])) {
-            passed = true;
-            return true;
-        }
-        return false;
+        return crossed && inOpening(V.dot(d, u), cam[2]);
+    }
+
+    /** True once, when the camera crosses the gate plane inside the opening (either direction). */
+    boolean checkPass(double[] cam) {
+        if (!crossed(cam)) return false;
+        passed = true;
+        return true;
     }
 
     void resetCrossing() { lastSide = null; }

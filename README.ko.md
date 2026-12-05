@@ -100,6 +100,12 @@ Goggles 3는 지원하지 않는다.
 </p>
 <p align="center"><sub>실제 실행 화면(방구석 AR 웹 버전): 바닥의 마커를 실제로 인식해서 나온 게이트다. 이 앱도 같은 게이트·OSD·레이스 모드이고, 드론 영상 위에 이 게이트가 나타난다. 왼쪽: 연습 모드 START 통과 직후, 오른쪽: 레이스 카운트다운 중 FALSE START.</sub></p>
 
+<p align="center">
+  <img src="docs/media/mr-kit-room.png" width="49%" alt="Room basic 코스, 게이트 키트">
+  <img src="docs/media/mr-kit-desk.png" width="49%" alt="Desk basic 코스, 작은 게이트 키트">
+</p>
+<p align="center"><sub>기존 코스도 게이트 키트로: Room basic(20cm 마커 4장, 왼쪽)과 Desk basic(10cm 마커 1장, 게이트도 작게, 오른쪽). 실제 마커 인식 화면.</sub></p>
+
 ```
 [드론 카메라] ─5.8GHz─ [수신기 (UVC)] ── 휴대폰: 마커 인식 → 게이트·OSD 합성 → H.264 ── [DJI Goggles 2]
 ```
@@ -131,7 +137,8 @@ Goggles 3는 지원하지 않는다.
     **결과 카드**(총 시간, 랩별 기록, 베스트 초록)를 10초 보여 주고 다음 카운트다운.
   - 비행 중 카드를 누르면 랩/레이스 초기화.
 - **코스**: 기본 코스 **AERORUSH Room Circuit 01**(15.4m, 게이트 7개, 약 4.2×6.4m, 20cm 마커 6장: 설계도 위치대로
-  바닥에) + 방구석 AR의 코스 22개(사각 프레임은 LED 사각 게이트로 보인다). 마커 인쇄는
+  바닥에) + 방구석 AR의 코스 22개. **22개 코스도 모두 게이트 키트와 레이싱 라인으로 바뀌었다**(첫 게이트는 폴 링 START,
+  공중 게이트는 육각·큐브·링·LED, 바닥 게이트는 큐브·체커 링·LED; 크기는 원래 프레임 통과 구멍에 맞춤, 책상 코스는 작게). 마커 인쇄는
   [웹 버전](https://devilcg.github.io/bangguseok-drone-ar/)의 *Print markers*나 `python mr_gates.py --print-markers --course courses/aerorush_room01.json`.
 - **렌즈**: 보정 없이 화각으로 계산한다. 기본은 폰 카메라 70°, 수신기 110°. 게이트가 마커에서 떠 보이면
   개발자 패널(⚙)의 **MR lens**에서 100°/130°로 바꿔 본다.

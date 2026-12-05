@@ -55,9 +55,11 @@ public final class GateModel {
         final int state;
         final List<Prim> out;
         final float a;            // passed gates fade
+        final double K;           // the gate's size against the kit's default: poles, bands and tubes grow with it
 
         Builder(Gate g, int state, List<Prim> out) {
             this.g = g; this.state = state; this.out = out;
+            this.K = g.k;
             this.a = state == PASSED ? 0.5f : 1f;
         }
 
@@ -98,17 +100,17 @@ public final class GateModel {
             }
             for (int k = 0; k < segs; k++) poly(colour.apply(k), o[k], o[k + 1], i[k + 1], i[k]);
             for (int k = 0; k < segs; k++) {
-                line(BLACK, 0.005, o[k], o[k + 1]);
-                line(BLACK, 0.005, i[k], i[k + 1]);
+                line(BLACK, 0.005 * K, o[k], o[k + 1]);
+                line(BLACK, 0.005 * K, i[k], i[k + 1]);
             }
             if (state == NEXT) {
                 double[][] glow = new double[segs][];
                 for (int k = 0; k < segs; k++) {
                     double t = 2 * Math.PI * k / segs;
-                    double[] so = superellipse(outer + 0.012, p, t);
+                    double[] so = superellipse(outer + 0.012 * K, p, t);
                     glow[k] = faceAlongU ? at(so[0], zc + so[1], offset) : at(offset, zc + so[1], so[0]);
                 }
-                out.add(new Prim(Prim.LINE, glow, c(CYAN, 1f), 0.012, 1.4f, true));
+                out.add(new Prim(Prim.LINE, glow, c(CYAN, 1f), 0.012 * K, 1.4f, true));
             }
         }
 
@@ -126,33 +128,33 @@ public final class GateModel {
 
         void ring() {
             double R = g.size / 2, zc = g.zc;
-            shadow(R + 0.07, 0.06);
+            shadow(R + 0.07 * K, 0.06 * K);
             for (int s = -1; s <= 1; s += 2) {
-                line(DARK, 0.012, at(s * (R + 0.015), 0, 0), at(s * (R + 0.015), zc + 0.12, 0));
-                line(DARK, 0.01, at(s * (R + 0.015), 0.005, -0.08), at(s * (R + 0.015), 0.005, 0.08));
-                poly(BLACK, at(s * R, zc - 0.12, 0), at(s * (R + 0.03), zc - 0.12, 0), at(s * (R + 0.03), zc + 0.12, 0),
-                        at(s * R, zc + 0.12, 0));
+                line(DARK, 0.012 * K, at(s * (R + 0.015 * K), 0, 0), at(s * (R + 0.015 * K), zc + 0.12 * K, 0));
+                line(DARK, 0.01 * K, at(s * (R + 0.015 * K), 0.005 * K, -0.08 * K), at(s * (R + 0.015 * K), 0.005 * K, 0.08 * K));
+                poly(BLACK, at(s * R, zc - 0.12 * K, 0), at(s * (R + 0.03 * K), zc - 0.12 * K, 0), at(s * (R + 0.03 * K), zc + 0.12 * K, 0),
+                        at(s * R, zc + 0.12 * K, 0));
             }
-            band(zc, R, R - 0.06, 2, 0, 48, k -> racing(k, 48), true);
+            band(zc, R, R - 0.06 * K, 2, 0, 48, k -> racing(k, 48), true);
         }
 
         void small() {
             double R = g.size / 2, zc = g.zc;
-            shadow(R + 0.03, 0.05);
-            poly(BLACK, at(-0.07, 0.003, -0.04), at(0.07, 0.003, -0.04), at(0.07, 0.04, 0.04), at(-0.07, 0.04, 0.04));
-            if (zc - R > 0.04) line(DARK, 0.012, at(0, 0, 0), at(0, zc - R, 0));
-            band(zc, R, R - 0.03, 2, 0, 36, k -> k % 2 == 0 ? RED : WHITE, true);
+            shadow(R + 0.03 * K, 0.05 * K);
+            poly(BLACK, at(-0.07 * K, 0.003 * K, -0.04 * K), at(0.07 * K, 0.003 * K, -0.04 * K), at(0.07 * K, 0.04 * K, 0.04 * K), at(-0.07 * K, 0.04 * K, 0.04 * K));
+            if (zc - R > 0.04 * K) line(DARK, 0.012 * K, at(0, 0, 0), at(0, zc - R, 0));
+            band(zc, R, R - 0.03 * K, 2, 0, 36, k -> k % 2 == 0 ? RED : WHITE, true);
         }
 
         void cube() {
             double hs = g.size / 2, zc = g.zc;
-            shadow(hs + 0.1, hs + 0.1);
+            shadow(hs + 0.1 * K, hs + 0.1 * K);
             for (int sx = -1; sx <= 1; sx += 2)
-                for (int sy = -1; sy <= 1; sy += 2) line(DARK, 0.01, at(sx * hs, 0, sy * hs), at(sx * hs, zc + 0.2, sy * hs));
-            band(zc, hs, hs - 0.055, 4, -hs, 40, k -> stripes(k, 40), true);      // back, front (along u)
-            band(zc, hs, hs - 0.055, 4, hs, 40, k -> stripes(k, 40), true);
-            band(zc, hs, hs - 0.055, 4, -hs, 40, k -> stripes(k, 40), false);     // sides (along n)
-            band(zc, hs, hs - 0.055, 4, hs, 40, k -> stripes(k, 40), false);
+                for (int sy = -1; sy <= 1; sy += 2) line(DARK, 0.01 * K, at(sx * hs, 0, sy * hs), at(sx * hs, zc + 0.2 * K, sy * hs));
+            band(zc, hs, hs - 0.055 * K, 4, -hs, 40, k -> stripes(k, 40), true);      // back, front (along u)
+            band(zc, hs, hs - 0.055 * K, 4, hs, 40, k -> stripes(k, 40), true);
+            band(zc, hs, hs - 0.055 * K, 4, -hs, 40, k -> stripes(k, 40), false);     // sides (along n)
+            band(zc, hs, hs - 0.055 * K, 4, hs, 40, k -> stripes(k, 40), false);
         }
 
         void led(double[][] outline, double zc, float[] col, boolean stand) {
@@ -164,39 +166,39 @@ public final class GateModel {
                 half = Math.max(half, Math.abs(outline[i][0]));
             }
             if (stand) {
-                shadow(half * 1.05, 0.08);
-                poly(BLACK, at(-0.08, 0.003, -0.05), at(0.08, 0.003, -0.05), at(0.08, 0.04, 0.05), at(-0.08, 0.04, 0.05));
-                if (bottom > 0.05) line(DARK, 0.014, at(0, 0.04, 0), at(0, bottom, 0));
+                shadow(half * 1.05, 0.08 * K);
+                poly(BLACK, at(-0.08 * K, 0.003 * K, -0.05 * K), at(0.08 * K, 0.003 * K, -0.05 * K), at(0.08 * K, 0.04 * K, 0.05 * K), at(-0.08 * K, 0.04 * K, 0.05 * K));
+                if (bottom > 0.05 * K) line(DARK, 0.014 * K, at(0, 0.04 * K, 0), at(0, bottom, 0));
             }
-            neon(col, 0.03, loop, true);
+            neon(col, 0.03 * K, loop, true);
         }
 
         void dbl() {
             led(hexagon(g.hexR), g.zc, MAGENTA, true);
             double top = g.zc + g.hexR * 0.87;
-            line(BLACK, 0.012, at(-0.06, top - 0.02, 0), at(-0.06, top + 0.05, 0));
-            line(BLACK, 0.012, at(0.06, top - 0.02, 0), at(0.06, top + 0.05, 0));
+            line(BLACK, 0.012 * K, at(-0.06 * K, top - 0.02 * K, 0), at(-0.06 * K, top + 0.05 * K, 0));
+            line(BLACK, 0.012 * K, at(0.06 * K, top - 0.02 * K, 0), at(0.06 * K, top + 0.05 * K, 0));
             led(roundRect(g.size, g.size), g.zcTop, VIOLET, false);
         }
 
         void flag() {
             double top = g.zc;
-            line(DARK, 0.01, at(-0.12, 0.005, 0), at(0.12, 0.005, 0));
-            line(DARK, 0.01, at(0, 0.005, -0.12), at(0, 0.005, 0.12));
-            line(DARK, 0.011, at(0, 0, 0), at(0, top, 0));
+            line(DARK, 0.01 * K, at(-0.12 * K, 0.005 * K, 0), at(0.12 * K, 0.005 * K, 0));
+            line(DARK, 0.01 * K, at(0, 0.005 * K, -0.12 * K), at(0, 0.005 * K, 0.12 * K));
+            line(DARK, 0.011 * K, at(0, 0, 0), at(0, top, 0));
             double[][] f = new double[12][];
             f[0] = at(0, top, 0);
             for (int k = 0; k <= 10; k++)
-                f[k + 1] = at(-(0.16 * Math.sin(Math.PI * k / 10) + 0.02 * k / 10), top - 0.5 * k / 10, 0);
+                f[k + 1] = at(-(0.16 * K * Math.sin(Math.PI * k / 10) + 0.02 * K * k / 10), top - 0.5 * K * k / 10, 0);
             poly(RED, f);
-            poly(WHITE, at(0, top - 0.06, 0), at(-0.11, top - 0.16, 0), at(-0.11, top - 0.3, 0), at(0, top - 0.36, 0));
+            poly(WHITE, at(0, top - 0.06 * K, 0), at(-0.11 * K, top - 0.16 * K, 0), at(-0.11 * K, top - 0.3 * K, 0), at(0, top - 0.36 * K, 0));
             // the way round: a dashed arc on the floor on the pass side (+u), cyan when it is next
             float[] col = state == NEXT ? CYAN : GOLD;
-            double r = Math.min(0.5, g.size * 0.4);
+            double r = Math.min(0.5 * K, g.size * 0.4);
             for (int k = 0; k < 14; k++) {
                 double t0 = Math.toRadians(-100 + k * 20), t1 = t0 + Math.toRadians(11);
                 out.add(new Prim(Prim.LINE, new double[][]{at(r * Math.cos(t0), 0.004, r * Math.sin(t0)),
-                        at(r * Math.cos(t1), 0.004, r * Math.sin(t1))}, c(col, a), 0.012, state == NEXT ? 1.4f : 0.8f, false));
+                        at(r * Math.cos(t1), 0.004, r * Math.sin(t1))}, c(col, a), 0.012 * K, state == NEXT ? 1.4f : 0.8f, false));
             }
         }
     }
