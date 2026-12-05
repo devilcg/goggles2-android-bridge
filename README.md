@@ -7,8 +7,8 @@ video and sends it into **stock (not rooted) DJI Goggles 2** over USB, through t
 **More › DJI Virtual Flight** mode. No computer. **Goggles Integra** uses the same Virtual Flight route and should
 work the same way (not yet tested). Goggles 3 is not supported.
 
-**New: [MR gates](#mr-gates-bangguseok-drone-ar-app-version)**: virtual gates on printed markers with lap times,
-the Bangguseok Drone AR simulator right inside the app (v0.3.0).
+**New: [MR gates](#mr-gates-bangguseok-drone-ar-app-version)**: a race course of virtual ring, cube, double, flag and
+LED gates on printed markers with lap times, right inside the app (v0.4.0).
 
 Open source (GPL-3.0-or-later). Issues and pull requests are welcome.
 
@@ -68,7 +68,7 @@ What to buy: [Shopping list](#shopping-list-analog-receiver-setup).
 | 1 | Goggles on USB, Virtual Flight handshake, **test picture** (1920x1080, 60 fps, moving bar + ms clock) | **picture shows in the goggles** (Galaxy Z Fold4, Android 16, USB-C hub, Goggles 2 ZV900 build Dec 24 2024); 61 fps sent; with the QP floor on every frame it ran **over 60 s without a stop** |
 | 2 | Phone camera into the goggles (back or front, Camera2 straight into the encoder); measure delay | **works** on the Fold4: back and front camera at 30 fps (the cameras' 1080p limit); **1280x720 is shown by the goggles** and has no blocks when the phone is shaken (1080p did); delay too small to notice by eye, not yet measured |
 | 3 | Analog 5.8 GHz UVC receiver into the goggles: userspace UVC driver ([AndroidUSBCamera](https://github.com/jiangdongguo/AndroidUSBCamera) libuvc, Apache-2.0), picture fitted into 1280x720 with OpenGL; also Camera2 external cameras on phones that offer them | code written, waiting for a receiver |
-| 4 | **MR gates**: virtual gates on ArUco markers over the picture, gate passes, lap times (OpenCV) | code written, not yet flown |
+| 4 | **MR gates**: virtual gate kit on ArUco markers (ring, cube, double, flag, LED), racing line, lap times, game-style OSD and minimap (OpenCV) | code written, not yet flown |
 
 The protocol core (packets, checksums, video packets, session, 56 KB frame guard) is plain Java and is checked
 **byte for byte against goggles-bridge** (`app/src/test`). On the Fold4 the USB link, handshake and
@@ -100,30 +100,52 @@ Not compatible: digital systems (DJI O3/O4, Walksnail, HDZero) - they are not an
 
 ## MR gates (Bangguseok Drone AR, app version)
 
-**Virtual FPV gates over the analog picture, in DJI Goggles 2.** Put a few printed ArUco markers on the floor or a
-wall and you have a course anywhere (living room, gym, field) without real gates. This is the PC
+**Virtual FPV gates over the analog picture, in DJI Goggles 2.** Put a few printed ArUco markers on the floor and you
+have a race course anywhere (living room, gym, field) without real gates. This is the PC
 [Bangguseok Drone AR simulator](https://github.com/devilcg/bangguseok-drone-ar) (`mr_gates.py`) moved into the
 phone app: **no computer**.
 
+<p align="center">
+  <img src="docs/media/mr-room-circuit-01-map.jpg" width="49%" alt="AERORUSH Room Circuit 01 course map">
+  <img src="docs/media/mr-room-circuit-01-fpv.jpg" width="49%" alt="Goggles view before the start">
+</p>
+<p align="center"><sub>AERORUSH Room Circuit 01: course map and the goggles view before the start (design renders)</sub></p>
+
 ```
-[drone camera] ─5.8 GHz─ [receiver (UVC)] ── phone: find markers → draw gates + lap time → H.264 ── [DJI Goggles 2]
+[drone camera] ─5.8 GHz─ [receiver (UVC)] ── phone: find markers → draw gates + OSD → H.264 ── [DJI Goggles 2]
 ```
 
-- **Use**: tap the **MR gates** card under **① Video source** and pick a course, then start **② Goggles** as usual.
-  The gates show over the picture (next gate yellow, passed gates green) with a heads-up display top left
-  (marker status, gates, lap time).
-- **Laps**: after the last gate the lap time (LAST / BEST) is recorded and the next lap starts at once. Tap the card
-  while flying to reset.
-- **Courses**: the 22 courses of the AR repository are built in: desk (one 10 cm marker), upright marker, room (four
-  20 cm), big (six 50 cm, for fast analog flying). Print markers with *Print markers* on the
-  [web version](https://devilcg.github.io/bangguseok-drone-ar/) or `python mr_gates.py --print-markers --course courses/room.json`.
+**Gate kit** (`type` in the course file):
+
+| Gate | Looks like | Pass |
+|---|---|---|
+| `ring` | red / white ring between two poles (start / finish) | through the ring |
+| `small` | small checker ring on a foot (low dive) | through the ring |
+| `cube` | cube of four rounded square frames | through the cube |
+| `double` | LED hexagon with a rounded square on top | **the top** (both with `"take": "any"`) |
+| `flag` | flag on a pole, dashed arc on the floor | round the flag (+u side) |
+| `hex` / `square` | amber hexagon / white rounded square LED | through the frame |
+
+The next gate glows cyan with **NEXT** above it; passed gates fade to green. The racing line is dotted on the floor,
+the leg to the next gate in cyan.
+
+**OSD (game style)**: chunky italic numbers with a gradient and an outline. Gold lap time and BEST bottom right, lap
+and gate pills bottom left, minimap top right (course, next leg, your drone), marker tracking top left, GO! / BEST LAP
+/ time difference top centre, and a lap board hanging over the start gate.
+
+- **Use**: tap **MR gates** under **① Video source** and pick a course, then start **② Goggles**.
+- **Laps**: the clock starts at the first gate (START); fly the gates in order and back through START for a lap. The
+  next lap starts at once. Tap the card while flying to reset.
+- **Courses**: default **AERORUSH Room Circuit 01** (15.4 m, 7 gates, about 4.2 × 6.4 m, six 20 cm markers on the
+  floor as in the map) plus the 22 courses of the AR repository (their square frames show as square LED gates). Print
+  markers with *Print markers* on the [web version](https://devilcg.github.io/bangguseok-drone-ar/) or
+  `python mr_gates.py --print-markers --course courses/aerorush_room01.json`.
 - **Lens**: no calibration; the focal length comes from a field of view: phone camera 70°, receiver 110° by default.
   If gates seem to float off the markers, try 100° / 130° under **MR lens** in the developer panel (⚙).
-- **Without a receiver**: ① falls back to the phone's back camera; hold the phone, look at the markers and walk
-  through the gates.
-- Inside: the camera picture is read back through OpenGL at 960 px or less, OpenCV (ArUco 4x4_50, solvePnP) gives the
-  camera pose, and the gates are drawn into the same frame before it goes to the encoder. Without a marker the last
-  pose is kept for 0.4 s.
+- **Without a receiver**: ① falls back to the phone's back camera; hold the phone and walk the course.
+- Inside: the picture is read back through OpenGL at 960 px or less, OpenCV (ArUco 4x4_50, solvePnP) gives the camera
+  pose, the gates are drawn far to near as triangles into the same frame; the OSD is drawn with Canvas 15 times a
+  second. Without a marker the last pose is kept for 0.4 s.
 
 ## Build from source (macOS / Linux)
 

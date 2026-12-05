@@ -42,12 +42,15 @@ public final class CourseLoader {
         for (int i = 0; i < gs.length(); i++) {
             JSONObject g = gs.getJSONObject(i);
             double[] p = vec(g.getJSONArray("pos"), 2);
-            double w = g.optDouble("w", 0.16), h = g.optDouble("h", 0.16);
-            gates.add(new Course.GateSpec(p[0], p[1], g.optDouble("z0", 0), g.optDouble("yaw", 0), w, h,
-                    g.optDouble("t", w * 0.15)));
+            gates.add(new Course.GateSpec(g.optString("type", "frame"), p[0], p[1], g.optDouble("yaw", 0),
+                    g.optDouble("zc", Double.NaN), g.optDouble("size", Double.NaN), g.optDouble("z0", 0),
+                    g.optDouble("w", 0.16), g.optDouble("h", g.optDouble("w", 0.16)), g.optString("take", "top")));
         }
+        List<double[]> line = new ArrayList<>();
+        JSONArray ln = d.optJSONArray("line");
+        if (ln != null) for (int i = 0; i < ln.length(); i++) line.add(vec(ln.getJSONArray(i), 3));
         return new Course(d.optString("name", name), d.optString("title", name), d.optString("level", ""),
-                d.optString("note", ""), markers, gates, 1.0);
+                d.optString("note", ""), markers, gates, line, 1.0);
     }
 
     private static double[] vec(JSONArray a, int n) throws JSONException {

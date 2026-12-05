@@ -2,16 +2,10 @@
 // Draws the MR gates over the camera picture, on GlScaler's OpenGL thread, just before the frame goes to the encoder.
 // Each frame: when the tracker thread is free, the camera picture is drawn once more into a small offscreen buffer
 // (long side <= 960 px), read back and handed to MarkerTracker (OpenCV) on its own thread; the gates are drawn with the
-// latest pose (one detection behind at most). A heads-up display (marker status, gate, lap time) sits top left.
+// latest pose (one detection behind at most): the racing line as dots, then every gate piece (GateModel) sorted far
+// to near and drawn as coloured triangles in one batch. The game OSD (Osd, Canvas) goes over it, redrawn ~15x a second.
 package com.devilcg.goggles2bridge.mr;
 
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.opengl.GLES20;
 import android.opengl.GLUtils;
 import android.os.Handler;
@@ -29,12 +23,11 @@ import org.opencv.imgproc.Imgproc;
 
 public final class MrRenderer {
     static final int DETECT_MAX = 960;
-    private static final float GATE_ALPHA = 0.85f;
-    private static final float[] GATE = {230 / 255f, 40 / 255f, 180 / 255f}, PASSED = {60 / 255f, 200 / 255f, 60 / 255f},
-            NEXT = {1f, 215 / 255f, 0f}, MARKER = {80 / 255f, 220 / 255f, 80 / 255f};
+    static final double OSD_PERIOD_S = 1 / 15.0;
 
-    private static final String VS_C = "attribute vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }\n";
-    private static final String FS_C = "precision mediump float; uniform vec4 uColor; void main() { gl_FragColor = uColor; }\n";
+    private static final String VS_C = "attribute vec2 aPos; attribute vec4 aColor; varying vec4 vC;\n"
+            + "void main() { gl_Position = vec4(aPos, 0.0, 1.0); vC = aColor; }\n";
+    private static final String FS_C = "precision mediump float; varying vec4 vC; void main() { gl_FragColor = vC; }\n";
     private static final String VS_T = "attribute vec2 aPos; attribute vec2 aTex; varying vec2 vTex;\n"
             + "void main() { gl_Position = vec4(aPos, 0.0, 1.0); vTex = aTex; }\n";
     private static final String FS_T = "precision mediump float; varying vec2 vTex; uniform sampler2D sTex;\n"
@@ -45,6 +38,7 @@ public final class MrRenderer {
     private int outW, outH, detW, detH;
     private CameraModel cam;
     private MarkerTracker tracker;
+    private Track track;
 
     // offscreen copy for the tracker
     private int fbo, fboTex;
@@ -55,17 +49,22 @@ public final class MrRenderer {
     private Handler workerHandler;
     private Mat rgba, gray, flipped;
 
-    // drawing
+    // drawing: one batch of coloured triangles (x, y, r, g, b, a per vertex)
     private int colorProg, cPos, cColor, texProg, tPos, tTex, tSampler;
-    private final FloatBuffer scratch = ByteBuffer.allocateDirect(64 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    private float[] verts = new float[6 * 30000];
+    private int nv;
+    private FloatBuffer vbuf = ByteBuffer.allocateDirect(verts.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    private final FloatBuffer quad = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    @SuppressWarnings("unchecked")
+    private List<GateModel.Prim>[][] prims;      // [gate][state] cached pieces
+    private final List<Piece> pieces = new ArrayList<>();
 
-    // heads-up display
-    private int hudTex;
-    private Bitmap hud;
-    private Canvas hudCanvas;
-    private final Paint hudText = new Paint(Paint.ANTI_ALIAS_FLAG), hudBox = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private String hudKey = "";
-    private float sc;
+    // OSD
+    private Osd osd;
+    private int osdTex;
+    private double osdT = -1;
+    private final Osd.Scene scene = new Osd.Scene();
+    private int vx, vy, vw, vh;
 
     /** {@code hfovDeg}: the camera's horizontal field of view, used without a calibration. */
     public MrRenderer(Game game, double hfovDeg) {
@@ -76,6 +75,7 @@ public final class MrRenderer {
     private static double now() { return SystemClock.elapsedRealtimeNanos() / 1e9; }
 
     /** On the OpenGL thread with the context current: output {@code outW}x{@code outH}, camera {@code inW}x{@code inH}. */
+    @SuppressWarnings("unchecked")
     public void setup(int outW, int outH, int inW, int inH) {
         this.outW = outW;
         this.outH = outH;
@@ -84,6 +84,9 @@ public final class MrRenderer {
         detH = Math.max(2, (int) Math.round(inH * s) & ~1);
         cam = CameraModel.fromHfov(detW, detH, hfov);
         tracker = new MarkerTracker(game.course(), cam);
+        track = new Track(game.course());
+        int ng = game.course().gates().size();
+        prims = new List[ng][3];
 
         int[] id = new int[1];
         GLES20.glGenTextures(1, id, 0);
@@ -104,26 +107,21 @@ public final class MrRenderer {
 
         colorProg = link(compile(GLES20.GL_VERTEX_SHADER, VS_C), compile(GLES20.GL_FRAGMENT_SHADER, FS_C));
         cPos = GLES20.glGetAttribLocation(colorProg, "aPos");
-        cColor = GLES20.glGetUniformLocation(colorProg, "uColor");
+        cColor = GLES20.glGetAttribLocation(colorProg, "aColor");
         texProg = link(compile(GLES20.GL_VERTEX_SHADER, VS_T), compile(GLES20.GL_FRAGMENT_SHADER, FS_T));
         tPos = GLES20.glGetAttribLocation(texProg, "aPos");
         tTex = GLES20.glGetAttribLocation(texProg, "aTex");
         tSampler = GLES20.glGetUniformLocation(texProg, "sTex");
 
-        sc = outH / 720f;
-        hud = Bitmap.createBitmap(Math.round(680 * sc), Math.round(200 * sc), Bitmap.Config.ARGB_8888);
-        hudCanvas = new Canvas(hud);
-        hudText.setTextSize(26 * sc);
-        hudText.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        hudBox.setColor(Color.argb(170, 0, 0, 0));
+        osd = new Osd(track, game.course().gates());
         GLES20.glGenTextures(1, id, 0);
-        hudTex = id[0];
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, hudTex);
+        osdTex = id[0];
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, osdTex);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, hud, 0);
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, osd.bitmap, 0);
 
         worker = new HandlerThread("mr-tracker");
         worker.start();
@@ -133,6 +131,7 @@ public final class MrRenderer {
     /** On the OpenGL thread, after the camera picture was drawn into the output at viewport (vx, vy, vw, vh).
      *  {@code drawCamera} draws the camera picture into the current framebuffer and viewport. */
     public void frame(Runnable drawCamera, int vx, int vy, int vw, int vh) {
+        this.vx = vx; this.vy = vy; this.vw = vw; this.vh = vh;
         if (!busy && workerHandler != null) {
             busy = true;
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, fbo);
@@ -146,17 +145,24 @@ public final class MrRenderer {
             final double t = now();
             if (!workerHandler.post(() -> track(t))) busy = false;
         }
-        Game.Snapshot s = game.snapshot(now());
+        double t = now();
+        Game.Snapshot s = game.snapshot(t);
         GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         GLES20.glViewport(vx, vy, vw, vh);
-        if (s.pose != null) {
-            drawMarkers(s);
-            drawGates(s);
-        }
+        nv = 0;
+        if (s.pose != null) buildScene(s);
+        drawBatch();
         GLES20.glViewport(0, 0, outW, outH);
+        if (t - osdT >= OSD_PERIOD_S) {
+            osdT = t;
+            fillScene(s);
+            osd.draw(s, scene);
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, osdTex);
+            GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, osd.bitmap);
+        }
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);   // the bitmap is premultiplied
-        drawHud(s);
+        drawOsd();
         GLES20.glDisable(GLES20.GL_BLEND);
     }
 
@@ -181,98 +187,209 @@ public final class MrRenderer {
         }
     }
 
-    // ---------------------------------------------------------------- drawing
+    // ---------------------------------------------------------------- scene
+
+    /** A run of triangles drawn together, sorted by distance. */
+    private static final class Piece {
+        final double depth;
+        final float[] v;
+        final int n;
+        Piece(double depth, float[] v, int n) { this.depth = depth; this.v = v; this.n = n; }
+    }
 
     private float ndcX(double u) { return (float) (u / detW * 2 - 1); }
     private float ndcY(double v) { return (float) (1 - v / detH * 2); }
 
-    private void polygon(List<double[]> px, float[] rgb, float alpha, int mode) {
-        scratch.clear();
-        for (double[] p : px) scratch.put(ndcX(p[0])).put(ndcY(p[1]));
-        scratch.position(0);
+    private List<GateModel.Prim> primsOf(int i, int state) {
+        List<GateModel.Prim> p = prims[i][state];
+        if (p == null) {
+            p = new ArrayList<>();
+            GateModel.build(game.course().gates().get(i), state, p);
+            prims[i][state] = p;
+        }
+        return p;
+    }
+
+    private void buildScene(Game.Snapshot s) {
+        Pose pose = s.pose;
+        int ng = Math.min(prims.length, s.passed.length);
+        Tri under = new Tri();
+        pieces.clear();
+        // floor shadows first
+        for (int i = 0; i < ng; i++)
+            for (GateModel.Prim p : primsOf(i, state(s, i)))
+                if (p.kind == GateModel.Prim.SHADOW) poly(under, pose, p.pts, p.rgba);
+        // racing line dots: the leg to the next gate in cyan
+        int from = (s.next - 1 + ng) % Math.max(ng, 1);
+        for (int i = 0; i < track.pts.length; i++) {
+            double[] c = V.add(V.mv(pose.R, track.pts[i]), pose.t);
+            if (c[2] < 0.25) continue;
+            boolean leg = ng > 1 && track.onLeg(i, from, s.next);
+            double[] px = cam.toPixel(c);
+            float r = (float) Math.max(1.5, Math.min(8, cam.fx * (leg ? 0.011 : 0.007) / c[2]));
+            float[] col = leg ? new float[]{0f, 0.9f, 1f, 0.95f} : new float[]{1f, 1f, 1f, 0.6f};
+            under.quad(px[0] - r, px[1] - r, px[0] + r, px[1] - r, px[0] + r, px[1] + r, px[0] - r, px[1] + r, col);
+        }
+        append(under.v, under.n);
+        // gate pieces, far to near
+        for (int i = 0; i < ng; i++) {
+            for (GateModel.Prim p : primsOf(i, state(s, i))) {
+                if (p.kind == GateModel.Prim.POLY) {
+                    Tri t = new Tri();
+                    double d = poly(t, pose, p.pts, p.rgba);
+                    if (t.n > 0) pieces.add(new Piece(d, t.v, t.n));
+                } else if (p.kind == GateModel.Prim.LINE) {
+                    int segs = p.closed ? p.pts.length : p.pts.length - 1;
+                    for (int k = 0; k < segs; k++) segment(pose, p, p.pts[k], p.pts[(k + 1) % p.pts.length]);
+                }
+            }
+        }
+        pieces.sort((a, b) -> Double.compare(b.depth, a.depth));
+        for (Piece p : pieces) append(p.v, p.n);
+    }
+
+    private static int state(Game.Snapshot s, int i) {
+        return s.passed[i] && !(i == 0 && s.next == 0) ? GateModel.PASSED : i == s.next ? GateModel.NEXT : GateModel.UPCOMING;
+    }
+
+    /** Polygon clipped at the near plane into triangles (pixels -> NDC); returns its mean depth. */
+    private double poly(Tri t, Pose pose, double[][] pts, float[] rgba) {
+        List<double[]> px = cam.projectPoly(pose, pts, 0.03);
+        if (px == null) return 0;
+        double d = 0;
+        for (double[] w : pts) d += V.add(V.mv(pose.R, w), pose.t)[2];
+        for (int k = 1; k + 1 < px.size(); k++) t.tri(px.get(0), px.get(k), px.get(k + 1), rgba);
+        return d / pts.length;
+    }
+
+    /** One line segment with a width in metres; neon ones get two halos and a bright core. */
+    private void segment(Pose pose, GateModel.Prim p, double[] w0, double[] w1) {
+        double[] a = V.add(V.mv(pose.R, w0), pose.t), b = V.add(V.mv(pose.R, w1), pose.t);
+        double near = 0.03;
+        if (a[2] < near && b[2] < near) return;
+        if (a[2] < near) a = V.add(a, V.mul(V.sub(b, a), (near - a[2]) / (b[2] - a[2])));
+        if (b[2] < near) b = V.add(b, V.mul(V.sub(a, b), (near - b[2]) / (a[2] - b[2])));
+        double z = (a[2] + b[2]) / 2;
+        double[] pa = cam.toPixel(a), pb = cam.toPixel(b);
+        double wpx = Math.max(1.2, cam.fx * p.width / z);
+        Tri t = new Tri();
+        float[] c = p.rgba;
+        if (p.glow > 0) {
+            t.thick(pa, pb, wpx * 4.2, new float[]{c[0], c[1], c[2], 0.10f * p.glow * c[3]});
+            t.thick(pa, pb, wpx * 2.2, new float[]{c[0], c[1], c[2], 0.22f * p.glow * c[3]});
+            t.thick(pa, pb, wpx, new float[]{mix(c[0], 1, 0.25f), mix(c[1], 1, 0.25f), mix(c[2], 1, 0.25f), c[3]});
+            t.thick(pa, pb, wpx * 0.38, new float[]{mix(c[0], 1, 0.8f), mix(c[1], 1, 0.8f), mix(c[2], 1, 0.8f), c[3]});
+        } else {
+            t.thick(pa, pb, wpx, c);
+        }
+        pieces.add(new Piece(z, t.v, t.n));
+    }
+
+    private static float mix(float a, float b, float k) { return a + (b - a) * k; }
+
+    /** Triangles in NDC with a colour per vertex. */
+    private final class Tri {
+        float[] v = new float[6 * 24];
+        int n;
+
+        void vert(double u, double vv, float[] c) {
+            if ((n + 1) * 6 > v.length) v = java.util.Arrays.copyOf(v, v.length * 2);
+            int o = n * 6;
+            v[o] = ndcX(u); v[o + 1] = ndcY(vv); v[o + 2] = c[0]; v[o + 3] = c[1]; v[o + 4] = c[2]; v[o + 5] = c[3];
+            n++;
+        }
+
+        void tri(double[] a, double[] b, double[] c, float[] col) { vert(a[0], a[1], col); vert(b[0], b[1], col); vert(c[0], c[1], col); }
+
+        void quad(double x0, double y0, double x1, double y1, double x2, double y2, double x3, double y3, float[] col) {
+            vert(x0, y0, col); vert(x1, y1, col); vert(x2, y2, col);
+            vert(x0, y0, col); vert(x2, y2, col); vert(x3, y3, col);
+        }
+
+        /** Segment a-b as a quad {@code width} pixels wide, a little longer at both ends to close the joints. */
+        void thick(double[] a, double[] b, double width, float[] col) {
+            double dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+            if (len < 1e-6) return;
+            dx /= len; dy /= len;
+            double h = width / 2, ex = dx * h * 0.6, ey = dy * h * 0.6, nx = -dy * h, ny = dx * h;
+            quad(a[0] - ex + nx, a[1] - ey + ny, b[0] + ex + nx, b[1] + ey + ny, b[0] + ex - nx, b[1] + ey - ny,
+                    a[0] - ex - nx, a[1] - ey - ny, col);
+        }
+    }
+
+    private void append(float[] v, int n) {
+        int need = (nv + n) * 6;
+        if (need > verts.length) {
+            verts = java.util.Arrays.copyOf(verts, Math.max(need, verts.length * 2));
+            vbuf = ByteBuffer.allocateDirect(verts.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        }
+        System.arraycopy(v, 0, verts, nv * 6, n * 6);
+        nv += n;
+    }
+
+    private void drawBatch() {
+        if (nv == 0) return;
+        vbuf.clear();
+        vbuf.put(verts, 0, nv * 6);
         GLES20.glUseProgram(colorProg);
-        GLES20.glUniform4f(cColor, rgb[0], rgb[1], rgb[2], alpha);
-        GLES20.glVertexAttribPointer(cPos, 2, GLES20.GL_FLOAT, false, 8, scratch);
+        vbuf.position(0);
+        GLES20.glVertexAttribPointer(cPos, 2, GLES20.GL_FLOAT, false, 24, vbuf);
         GLES20.glEnableVertexAttribArray(cPos);
-        GLES20.glDrawArrays(mode, 0, px.size());
+        vbuf.position(2);
+        GLES20.glVertexAttribPointer(cColor, 4, GLES20.GL_FLOAT, false, 24, vbuf);
+        GLES20.glEnableVertexAttribArray(cColor);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, nv);
         GLES20.glDisableVertexAttribArray(cPos);
+        GLES20.glDisableVertexAttribArray(cColor);
     }
 
-    private void drawMarkers(Game.Snapshot s) {
-        GLES20.glLineWidth(3 * sc);
-        for (int id : s.seen) {
-            double[][] corners = game.course().markerCorners(id);
-            if (corners == null) continue;
-            List<double[]> px = new ArrayList<>(4);
-            for (double[] c : corners) {
-                double[] p = cam.project(s.pose, c);
-                if (p == null) { px = null; break; }
-                px.add(p);
-            }
-            if (px != null) polygon(px, MARKER, 1f, GLES20.GL_LINE_LOOP);
-        }
+    // ---------------------------------------------------------------- OSD
+
+    /** Detection pixel -> OSD pixel (1280x720 over the whole output). */
+    private float[] toOsd(double[] px) {
+        double x = vx + px[0] / detW * vw, yTop = (outH - vy - vh) + px[1] / detH * vh;
+        return new float[]{(float) (x * Osd.W / outW), (float) (yTop * Osd.H / outH)};
     }
 
-    private void drawGates(Game.Snapshot s) {
+    private void fillScene(Game.Snapshot s) {
+        scene.board = null;
+        scene.nextLabel = null;
+        scene.drone = null;
+        if (s.pose == null) return;
         List<Gate> gates = game.course().gates();
-        int n = Math.min(gates.size(), s.passed.length);
-        Integer[] order = new Integer[n];
-        double[] dist = new double[n];
-        for (int i = 0; i < n; i++) {
-            order[i] = i;
-            dist[i] = s.pose.distanceTo(gates.get(i).centre());
-        }
-        java.util.Arrays.sort(order, (a, b) -> Double.compare(dist[b], dist[a]));   // far to near
-        for (int i : order) {
-            float[] color = s.passed[i] ? PASSED : i == s.next ? NEXT : GATE;
-            for (double[][] quad : gates.get(i).bars()) {
-                List<double[]> px = cam.projectPoly(s.pose, quad, 0.02);
-                if (px != null) polygon(px, color, GATE_ALPHA, GLES20.GL_TRIANGLE_FAN);
+        if (!gates.isEmpty()) {
+            Gate g0 = gates.get(0);
+            double[] p = cam.project(s.pose, new double[]{g0.base[0], g0.base[1], g0.top() + 0.1});
+            if (p != null) scene.board = toOsd(p);
+            if (s.next >= 0 && s.next < gates.size()) {
+                Gate g = gates.get(s.next);
+                double[] c = g.centre();
+                double[] q = cam.project(s.pose, new double[]{c[0], c[1], g.top() + (s.next == 0 ? 0.32 : 0.04)});
+                if (q != null) scene.nextLabel = toOsd(q);
             }
         }
+        double[] pos = s.pose.position();
+        double[] fwd = V.mtv(s.pose.R, new double[]{0, 0, 1});
+        scene.drone = new double[]{pos[0], pos[1]};
+        scene.heading = Math.atan2(fwd[0], fwd[1]);
     }
 
-    private void drawHud(Game.Snapshot s) {
-        String key = s.status + "\n" + String.join("\n", s.hud);
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, hudTex);
-        if (!key.equals(hudKey)) {
-            hudKey = key;
-            renderHud(s);
-            GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, hud);
-        }
-        float ox = 20 * sc, oy = 20 * sc;
-        float x0 = -1 + 2 * ox / outW, x1 = -1 + 2 * (ox + hud.getWidth()) / outW;
-        float yt = 1 - 2 * oy / outH, yb = 1 - 2 * (oy + hud.getHeight()) / outH;
-        scratch.clear();
-        scratch.put(new float[]{x0, yb, 0, 1, x1, yb, 1, 1, x0, yt, 0, 0, x1, yt, 1, 0});
+    private void drawOsd() {
+        quad.clear();
+        quad.put(new float[]{-1, -1, 0, 1, 1, -1, 1, 1, -1, 1, 0, 0, 1, 1, 1, 0});
         GLES20.glUseProgram(texProg);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, osdTex);
         GLES20.glUniform1i(tSampler, 0);
-        scratch.position(0);
-        GLES20.glVertexAttribPointer(tPos, 2, GLES20.GL_FLOAT, false, 16, scratch);
+        quad.position(0);
+        GLES20.glVertexAttribPointer(tPos, 2, GLES20.GL_FLOAT, false, 16, quad);
         GLES20.glEnableVertexAttribArray(tPos);
-        scratch.position(2);
-        GLES20.glVertexAttribPointer(tTex, 2, GLES20.GL_FLOAT, false, 16, scratch);
+        quad.position(2);
+        GLES20.glVertexAttribPointer(tTex, 2, GLES20.GL_FLOAT, false, 16, quad);
         GLES20.glEnableVertexAttribArray(tTex);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
         GLES20.glDisableVertexAttribArray(tPos);
         GLES20.glDisableVertexAttribArray(tTex);
-    }
-
-    private void renderHud(Game.Snapshot s) {
-        hudCanvas.drawColor(0, PorterDuff.Mode.CLEAR);
-        float line = 34 * sc, pad = 14 * sc, width = 0;
-        List<String> lines = s.hud;
-        for (String l : lines) width = Math.max(width, hudText.measureText(l));
-        float h = pad * 2 + line * lines.size() - 8 * sc;
-        hudCanvas.drawRoundRect(new RectF(0, 0, Math.min(hud.getWidth(), width + pad * 2), Math.min(hud.getHeight(), h)),
-                10 * sc, 10 * sc, hudBox);
-        int first = s.status == Game.Status.TRACKING ? Color.rgb(80, 220, 80)
-                : s.status == Game.Status.HOLDING ? Color.rgb(255, 200, 0) : Color.rgb(255, 70, 70);
-        for (int i = 0; i < lines.size(); i++) {
-            hudText.setColor(i == 0 ? first : Color.WHITE);
-            hudCanvas.drawText(lines.get(i), pad, pad + 24 * sc + line * i, hudText);
-        }
     }
 
     // ---------------------------------------------------------------- setup helpers
@@ -313,9 +430,9 @@ public final class MrRenderer {
         }
         if (fbo != 0) GLES20.glDeleteFramebuffers(1, new int[]{fbo}, 0);
         if (fboTex != 0) GLES20.glDeleteTextures(1, new int[]{fboTex}, 0);
-        if (hudTex != 0) GLES20.glDeleteTextures(1, new int[]{hudTex}, 0);
+        if (osdTex != 0) GLES20.glDeleteTextures(1, new int[]{osdTex}, 0);
         if (colorProg != 0) GLES20.glDeleteProgram(colorProg);
         if (texProg != 0) GLES20.glDeleteProgram(texProg);
-        if (hud != null) hud.recycle();
+        if (osd != null) osd.bitmap.recycle();
     }
 }

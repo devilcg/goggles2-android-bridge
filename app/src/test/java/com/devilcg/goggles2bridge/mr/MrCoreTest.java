@@ -83,40 +83,117 @@ public class MrCoreTest {
 
     @Test public void gatePassOnlyThroughTheOpening() {
         Course c = room();
-        Gate g = c.gates().get(0);                                     // centre (0.75, 0.6), z 0.2..0.7, faces +y
+        Gate g = c.gates().get(0);                                     // frame: centre (0.75, 0.6), z 0.2..0.7, faces +y
         assertFalse(g.checkPass(new double[]{0.75, 0.4, 0.45}));
         assertTrue(g.checkPass(new double[]{0.75, 0.8, 0.45}));
         Gate h = room().gates().get(0);
         assertFalse(h.checkPass(new double[]{0.75, 0.4, 0.1}));        // under the bottom bar
         assertFalse(h.checkPass(new double[]{0.75, 0.8, 0.1}));
-        assertEquals(4, g.bars().length);
     }
 
-    @Test public void gameCountsGatesAndLaps() {
+    /** The AERORUSH gate kit, all at the origin facing +y. */
+    static Course kit() {
+        List<Course.GateSpec> g = Arrays.asList(
+                new Course.GateSpec("ring", 0, 0, 0), new Course.GateSpec("small", 0, 0, 0), new Course.GateSpec("cube", 0, 0, 0),
+                new Course.GateSpec("double", 0, 0, 0), new Course.GateSpec("flag", 0, 0, 0), new Course.GateSpec("hex", 0, 0, 0),
+                new Course.GateSpec("square", 0, 0, 0));
+        return new Course("kit", null, null, null, Arrays.asList(new Course.Marker(0, 0.2, new double[]{0, -1, 0}, false, 0)), g, 1.0);
+    }
+
+    static boolean through(Gate g, double s, double z) {
+        g.resetCrossing();
+        g.checkPass(new double[]{s, -0.2, z});
+        return g.checkPass(new double[]{s, 0.2, z});
+    }
+
+    @Test public void gateKitOpenings() {
+        List<Gate> k = kit().gates();
+        Gate ring = k.get(0), small = k.get(1), cube = k.get(2), dbl = k.get(3), flag = k.get(4), hex = k.get(5), sq = k.get(6);
+        assertTrue(through(ring, 0, 0.62));
+        assertFalse(through(ring, 0, 0.30));                            // under the ring, between the poles
+        assertTrue(through(small, 0.05, 0.23));
+        assertFalse(through(small, 0, 0.45));                           // over the small ring
+        assertTrue(through(cube, 0.1, 0.42));
+        assertTrue(through(dbl, 0, dbl.zcTop));                         // the top square counts
+        assertFalse(through(dbl, 0, dbl.zc));                           // the hexagon does not (take: top)
+        assertTrue(through(flag, 0.4, 0.5));                            // round the flag on its +u side
+        assertFalse(through(flag, -0.4, 0.5));                          // wrong side
+        assertTrue(through(hex, 0, 0.33));
+        assertTrue(through(sq, 0.1, 0.36));
+        assertFalse(through(sq, 0.4, 0.36));                            // beside it
+        assertTrue(dbl.zcTop > 0.7 && dbl.zcTop < 0.8);
+    }
+
+    @Test public void everyGateTypeHasPieces() {
+        for (Gate g : kit().gates())
+            for (int st = 0; st < 3; st++) {
+                List<GateModel.Prim> p = new java.util.ArrayList<>();
+                GateModel.build(g, st, p);
+                assertTrue(g.type, p.size() > 3);
+                for (GateModel.Prim q : p) for (double[] x : q.pts) for (double v : x) assertFalse(Double.isNaN(v));
+            }
+    }
+
+    @Test public void trackFollowsTheLineAndFindsGates() {
+        Course c = room();
+        Track t = new Track(c);                                        // no line: through the gates
+        assertTrue(t.pts.length > 20);
+        assertTrue(t.length > 4);
+        for (int i = 0; i < c.gates().size(); i++) {
+            double[] p = t.pts[t.gateAt[i]], g = c.gates().get(i).centre();
+            assertTrue(Math.hypot(p[0] - g[0], p[1] - g[1]) < 0.15);
+        }
+        assertTrue(t.onLeg(t.gateAt[1], 0, 1));
+        assertFalse(t.onLeg(t.gateAt[2], 0, 1));
+    }
+
+    /** Through gate i along its normal, at its opening's height. */
+    static void fly(Game game, Course c, int i, double[] t) {
+        Gate g = c.gates().get(i);
+        double[] mid = g.centre();
+        for (double o : new double[]{-0.2, -0.2, 0.2}) {
+            t[0] += 0.5;                                               // > POSE_HOLD_S: no smoothing between steps
+            game.update(lookingForward(V.add(mid, V.mul(g.n, o))), new int[]{0}, t[0]);
+        }
+    }
+
+    @Test public void gameStartsAtGateZeroAndTimesLaps() {
         Course c = room();
         Game game = new Game(c, 0);
-        double t = 0;
-        assertEquals(Game.Status.LOST, game.snapshot(t).status);
-        for (int i = 0; i < c.gates().size(); i++) {
-            Gate g = c.gates().get(i);
-            double[] before = V.sub(V.add(g.c, new double[]{0, 0, g.h / 2}), V.mul(g.n, 0.2));
-            double[] after = V.add(V.add(g.c, new double[]{0, 0, g.h / 2}), V.mul(g.n, 0.2));
-            for (double[] at : new double[][]{before, before, after}) {
-                t += 0.5;                                              // > POSE_HOLD_S: no smoothing between steps
-                game.update(lookingForward(at), new int[]{0}, t);
-            }
-            if (i < c.gates().size() - 1) assertEquals(i + 1, count(game.snapshot(t).passed));
-        }
-        assertEquals(1, game.laps().size());
-        assertEquals(0, count(game.snapshot(t).passed));                // next lap started
-        assertTrue(game.snapshot(t).hud.get(2).startsWith("LAST"));
-        game.update(null, null, t + 0.1);
-        assertEquals(Game.Status.HOLDING, game.snapshot(t + 0.1).status);
-        game.update(null, null, t + 1);
-        assertEquals(Game.Status.LOST, game.snapshot(t + 1).status);
-        assertNull(game.snapshot(t + 1).pose);
-        game.restart(t + 2);
+        double[] t = {0};
+        assertEquals(Game.Status.LOST, game.snapshot(t[0]).status);
+        fly(game, c, 2, t);                                            // a gate before the start: nothing
+        assertFalse(game.snapshot(t[0]).started);
+        fly(game, c, 0, t);                                            // start
+        Game.Snapshot s = game.snapshot(t[0]);
+        assertTrue(s.started);
+        assertEquals(1, s.lap);
+        assertEquals(1, s.next);
+        assertEquals("GO!", s.toast);
+        for (int i = 1; i < c.gates().size(); i++) fly(game, c, i, t);
+        assertEquals(0, game.snapshot(t[0]).next);                     // back to the finish
         assertTrue(game.laps().isEmpty());
+        fly(game, c, 0, t);                                            // finish = lap 1 done, lap 2 starts
+        s = game.snapshot(t[0]);
+        assertEquals(1, game.laps().size());
+        assertEquals(2, s.lap);
+        assertEquals(1, s.next);
+        assertEquals(1, s.gatesDone);                                  // the start gate of the new lap
+        assertEquals(s.best, s.last, 1e-9);
+        assertEquals("BEST LAP", s.toast);
+        for (int i = 1; i < c.gates().size(); i++) fly(game, c, i, t);
+        fly(game, c, 0, t);
+        s = game.snapshot(t[0]);
+        assertEquals(2, game.laps().size());
+        assertFalse(Double.isNaN(s.delta));
+        game.update(null, null, t[0] + 0.1);
+        assertEquals(Game.Status.HOLDING, game.snapshot(t[0] + 0.1).status);
+        game.update(null, null, t[0] + 1);
+        assertEquals(Game.Status.LOST, game.snapshot(t[0] + 1).status);
+        assertNull(game.snapshot(t[0] + 1).pose);
+        game.restart(t[0] + 2);
+        assertTrue(game.laps().isEmpty());
+        assertFalse(game.snapshot(t[0] + 2).started);
     }
 
     private static int count(boolean[] b) {
