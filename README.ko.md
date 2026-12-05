@@ -1,12 +1,31 @@
-# Goggles 2 Android Bridge
+# Goggles 2 Android Bridge — DJI 고글2로 아날로그 FPV
 
-[English](README.md)
+[English](README.md) · **AERORUSH FPV** (천안·아산 FPV 드론 동호회)
 
-**순정(루팅 안 한) DJI Goggles 2 / Goggles Integra**에 USB로 영상을 보내는 안드로이드 앱. 고글의
-**More > DJI Virtual Flight** 모드를 쓴다. 목표: 휴대폰에 **5.8GHz 아날로그 FPV 수신기**(USB, UVC)를 꽂고 그 화면을
-컴퓨터 없이 DJI 고글로 보기.
+**아날로그 5.8GHz 드론을 DJI 고글2로 날리기.** 휴대폰에 저렴한 아날로그 수신기(UVC)를 꽂으면 드론 영상을 받아
+**순정(루팅 안 한) DJI Goggles 2**로 USB를 통해 보낸다. 고글 자체의 **More › DJI Virtual Flight** 모드를 쓰고,
+컴퓨터는 필요 없다. **Goggles Integra**도 같은 Virtual Flight 경로라 똑같이 동작할 것으로 본다(아직 미검증).
+Goggles 3는 지원하지 않는다.
 
-오픈소스(GPL-3.0-or-later). **누구나 개발에 참여할 수 있다.** 이슈와 PR 환영.
+오픈소스(GPL-3.0-or-later). 이슈와 PR 환영.
+
+## 빠른 시작
+
+1. [Releases](https://github.com/devilcg/goggles2-android-bridge/releases/latest)에서 **APK 다운로드**
+   (`goggles2-bridge-*.apk`) → 폰에서 열고 "출처를 알 수 없는 앱 설치" 허용. 안드로이드 11 이상.
+2. **연결**:
+   ```
+   [아날로그 수신기 (UVC)] ──┐
+                             ├── USB-C 허브 (USB-A 포트, PD 충전 통과) ── 휴대폰
+   [DJI Goggles 2] ──────────┘    고글: USB-A to USB-C 데이터 케이블로 허브의 USB-A 포트에
+   ```
+   고글은 꼭 허브의 **USB-A** 포트에 꽂는다. USB-C to C 케이블은 고글이 호스트가 돼서 폰이 고글을 못 찾을 수 있다.
+3. 고글에서 **More › DJI Virtual Flight** 실행.
+4. 앱에서 **① Video source**(USB·카메라 권한 허용) → **② Goggles**(USB 권한 허용). 둘 다 초록색이 되면 고글에
+   수신기 영상이 나온다.
+
+수신기가 아직 없으면 ①이 폰 후면 카메라로 대신해서 지금도 전부 시험해 볼 수 있다.
+살 것: [구매 목록](#구매-목록-아날로그-수신기-세트).
 
 ```
 [아날로그 수신기 (UVC)] ─┐
@@ -50,7 +69,7 @@
 
 안 되는 것: 디지털 시스템(DJI O3/O4, Walksnail, HDZero)은 아날로그가 아니라 수신 불가. 가격은 대략치(2026년 12월).
 
-## 빌드와 설치 (macOS / Linux)
+## 소스에서 빌드 (macOS / Linux)
 
 JDK 17 이상과 Android SDK(플랫폼 35)가 필요하다.
 
@@ -60,7 +79,11 @@ cd goggles2-android-bridge
 echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties     # 내 SDK 폴더
 ./gradlew test                  # 통신 핵심부 테스트 (휴대폰 없이)
 ./gradlew installDebug          # USB 디버깅 켠 휴대폰 연결 상태에서
+./gradlew assembleDebug         # APK만: app/build/outputs/apk/debug/app-debug.apk
 ```
+
+Java가 없으면 JDK 17을 설치하고 `export JAVA_HOME=...`(예: `uv run --with install-jdk`로 설치).
+푸시할 때마다 GitHub Actions에서도 빌드되고, `v*` 태그를 붙이면 APK가 릴리스로 올라간다.
 
 ## 사용법 (1단계)
 
@@ -104,4 +127,6 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties     # 내 SDK 폴더
 ## 라이선스와 감사
 
 GPL-3.0-or-later. 통신 코드는 Ammaar Alam의 **goggles-bridge**(GPL-3.0)를 옮긴 것이다. **Andrii Shramko**와
-shramko-goggles-link 기여자들께 감사. DJI와는 관계없다.
+shramko-goggles-link 기여자들께 감사. UVC 수신기 드라이버는 Jiangdongguo의
+[AndroidUSBCamera](https://github.com/jiangdongguo/AndroidUSBCamera) libuvc 모듈(Apache-2.0, saki4510t/UVCCamera
+기반, `app/libs/NOTICE` 참고). 앱 로고: AERORUSH FPV. DJI와는 관계없다.

@@ -1,12 +1,32 @@
-# Goggles 2 Android Bridge
+# Goggles 2 Android Bridge — analog FPV in DJI Goggles 2
 
-[한국어](README.ko.md)
+[한국어](README.ko.md) · by **AERORUSH FPV** (Cheonan · Asan FPV drone team)
 
-An Android app that sends a picture into **stock (not rooted) DJI Goggles 2 / Goggles Integra** over USB, using the
-goggles' own **More > DJI Virtual Flight** mode. The goal: a **5.8 GHz analog FPV receiver** (USB, UVC) plugged into
-a phone, and its picture in the DJI goggles, with no computer.
+**Fly an analog 5.8 GHz drone with DJI Goggles 2.** A phone with a cheap analog receiver (UVC) receives the drone's
+video and sends it into **stock (not rooted) DJI Goggles 2** over USB, through the goggles' own
+**More › DJI Virtual Flight** mode. No computer. **Goggles Integra** uses the same Virtual Flight route and should
+work the same way (not yet tested). Goggles 3 is not supported.
 
-Open source (GPL-3.0-or-later). **Anyone is welcome to develop it**: issues and pull requests are open.
+Open source (GPL-3.0-or-later). Issues and pull requests are welcome.
+
+## Quick start
+
+1. **Download the APK** from [Releases](https://github.com/devilcg/goggles2-android-bridge/releases/latest)
+   (`goggles2-bridge-*.apk`), open it on the phone and allow "install unknown apps". Android 11 or newer.
+2. **Connect**:
+   ```
+   [analog receiver (UVC)] ──┐
+                             ├── USB-C hub (USB-A ports, PD pass-through) ── phone
+   [DJI Goggles 2] ──────────┘    goggles: USB-A to USB-C data cable into a USB-A port
+   ```
+   Use the hub's **USB-A** port for the goggles. A USB-C to USB-C cable can make the goggles the USB host, and then
+   the phone does not see them.
+3. On the goggles: **More › DJI Virtual Flight**.
+4. In the app: tap **① Video source** (allow USB and camera access), then **② Goggles** (allow USB access).
+   Both turn green and the receiver's picture is in the goggles.
+
+No receiver yet? Step ① falls back to the phone's back camera, so you can try everything now.
+What to buy: [Shopping list](#shopping-list-analog-receiver-setup).
 
 ```
 [analog VRX (UVC)] ─┐
@@ -52,7 +72,7 @@ The receiver must say **UVC** (shows up as a USB camera) and **OTG**. Any of the
 
 Not compatible: digital systems (DJI O3/O4, Walksnail, HDZero) - they are not analog. Prices are rough (Dec 2026).
 
-## Build and install (macOS / Linux)
+## Build from source (macOS / Linux)
 
 Needs JDK 17+ and the Android SDK (platform 35).
 
@@ -62,7 +82,11 @@ cd goggles2-android-bridge
 echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties     # your SDK folder
 ./gradlew test                  # protocol core tests (no phone needed)
 ./gradlew installDebug          # phone connected with USB debugging on
+./gradlew assembleDebug         # or just the APK: app/build/outputs/apk/debug/app-debug.apk
 ```
+
+No Java? `export JAVA_HOME=...` to a JDK 17 (for example one installed with `uv run --with install-jdk`).
+Every push is also built on GitHub Actions; a `v*` tag publishes the APK as a release.
 
 ## Use (phase 1)
 
@@ -123,4 +147,6 @@ Same route as the PC bridge of [shramko-goggles-link](https://github.com/AndriiS
 ## License and credits
 
 GPL-3.0-or-later. The protocol code is ported from **goggles-bridge** by Ammaar Alam (GPL-3.0). Thanks to
-**Andrii Shramko** and the shramko-goggles-link contributors. Not affiliated with DJI.
+**Andrii Shramko** and the shramko-goggles-link contributors. The UVC receiver driver is the libuvc module of
+[AndroidUSBCamera](https://github.com/jiangdongguo/AndroidUSBCamera) by Jiangdongguo (Apache-2.0, based on
+saki4510t/UVCCamera; see `app/libs/NOTICE`). App logo: AERORUSH FPV. Not affiliated with DJI.
