@@ -1,0 +1,146 @@
+{
+ "name": "big_slalom",
+ "title": "Big slalom",
+ "level": "Easy",
+ "note": "Six 50 cm markers on the floor, 2 columns x 3 rows, 1.2 m apart (0-1 front, 2-3 middle, 4-5 back). 7 gates weaving up the marker strip",
+ "markers": [
+  {
+   "id": 0,
+   "size": 0.5,
+   "pos": [
+    0.0,
+    0.0,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 1,
+   "size": 0.5,
+   "pos": [
+    1.2,
+    0.0,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 2,
+   "size": 0.5,
+   "pos": [
+    0.0,
+    1.2,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 3,
+   "size": 0.5,
+   "pos": [
+    1.2,
+    1.2,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 4,
+   "size": 0.5,
+   "pos": [
+    0.0,
+    2.4,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 5,
+   "size": 0.5,
+   "pos": [
+    1.2,
+    2.4,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  }
+ ],
+ "gates": [
+  {
+   "pos": [
+    1.5,
+    -0.6
+   ],
+   "yaw": 72,
+   "w": 0.6,
+   "h": 0.6,
+   "z0": 0.3
+  },
+  {
+   "pos": [
+    -0.3,
+    0.0
+   ],
+   "yaw": 0,
+   "w": 0.6,
+   "h": 0.6,
+   "z0": 0.3
+  },
+  {
+   "pos": [
+    1.5,
+    0.6
+   ],
+   "yaw": 0,
+   "w": 0.6,
+   "h": 0.6,
+   "z0": 0.3
+  },
+  {
+   "pos": [
+    -0.3,
+    1.2
+   ],
+   "yaw": 0,
+   "w": 0.6,
+   "h": 0.6,
+   "z0": 0.3
+  },
+  {
+   "pos": [
+    1.5,
+    1.8
+   ],
+   "yaw": 0,
+   "w": 0.6,
+   "h": 0.6,
+   "z0": 0.3
+  },
+  {
+   "pos": [
+    -0.3,
+    2.4
+   ],
+   "yaw": 0,
+   "w": 0.6,
+   "h": 0.6,
+   "z0": 0.3
+  },
+  {
+   "pos": [
+    1.5,
+    3.0
+   ],
+   "yaw": 288,
+   "w": 0.6,
+   "h": 0.6,
+   "z0": 0.3
+  }
+ ]
+}

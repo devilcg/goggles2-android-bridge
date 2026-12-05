@@ -1,0 +1,48 @@
+{
+ "name": "desk_wall",
+ "title": "Upright marker basic",
+ "level": "Beginner",
+ "note": "Stand marker 0 (10 cm) upright (phone screen, wall, monitor). Gates stand toward the camera",
+ "markers": [
+  {
+   "id": 0,
+   "size": 0.1,
+   "pos": [
+    0,
+    0,
+    0.12
+   ],
+   "plane": "wall",
+   "yaw": 0
+  }
+ ],
+ "gates": [
+  {
+   "pos": [
+    0,
+    -0.15
+   ],
+   "yaw": 207,
+   "w": 0.16,
+   "h": 0.16
+  },
+  {
+   "pos": [
+    0.15,
+    -0.45
+   ],
+   "yaw": 169,
+   "w": 0.16,
+   "h": 0.16
+  },
+  {
+   "pos": [
+    -0.12,
+    -0.75
+   ],
+   "yaw": 138,
+   "w": 0.16,
+   "h": 0.16
+  }
+ ]
+}

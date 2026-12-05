@@ -2,8 +2,10 @@
 // Copies camera frames into the encoder's surface at the encoder's size, keeping the picture's shape (black bars):
 // an analog receiver gives 720x480 / 640x480, the goggles get 1280x720. OpenGL ES 2 on its own thread; the
 // camera writes into a SurfaceTexture, each new frame is drawn once and handed to the encoder with its timestamp.
+// With MR gates on, an MrRenderer draws the gates and the heads-up display over each frame before it is sent.
 package com.devilcg.goggles2bridge;
 
+import com.devilcg.goggles2bridge.mr.MrRenderer;
 import android.graphics.SurfaceTexture;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
@@ -43,10 +45,17 @@ final class GlScaler {
     private final float[] matrix = new float[16];
     private FloatBuffer quad;
     private volatile Exception setupError;
+    private MrRenderer mr;
 
     /** Draws into {@code output} ({@code outW}x{@code outH}); {@link #input()} takes {@code inW}x{@code inH} frames. */
     GlScaler(Surface output, int outW, int outH, int inW, int inH) throws Exception {
+        this(output, outW, outH, inW, inH, null);
+    }
+
+    /** {@code mr}: MR gates drawn over every frame, or null. */
+    GlScaler(Surface output, int outW, int outH, int inW, int inH, MrRenderer mr) throws Exception {
         this.outW = outW; this.outH = outH; this.inW = inW; this.inH = inH;
+        this.mr = mr;
         thread.start();
         handler = new Handler(thread.getLooper());
         CountDownLatch ready = new CountDownLatch(1);
@@ -96,6 +105,15 @@ final class GlScaler {
         texture.setDefaultBufferSize(inW, inH);
         texture.setOnFrameAvailableListener(st -> draw(), handler);
         input = new Surface(texture);
+        if (mr != null) {
+            try {
+                mr.setup(outW, outH, inW, inH);
+            } catch (RuntimeException | LinkageError e) {    // the picture goes on without the gates
+                android.util.Log.w("GlScaler", "MR overlay could not start: " + e);
+                mr.release();
+                mr = null;
+            }
+        }
     }
 
     private void draw() {
@@ -107,8 +125,25 @@ final class GlScaler {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
         // keep the picture's shape: fit inside, black bars on the sides (4:3) or top and bottom
         float s = Math.min(outW / (float) inW, outH / (float) inH);
-        int w = Math.round(inW * s), h = Math.round(inH * s);
-        GLES20.glViewport((outW - w) / 2, (outH - h) / 2, w, h);
+        int w = Math.round(inW * s), h = Math.round(inH * s), x = (outW - w) / 2, y = (outH - h) / 2;
+        GLES20.glViewport(x, y, w, h);
+        drawPicture();
+        if (mr != null) {
+            try {
+                mr.frame(this::drawPicture, x, y, w, h);
+            } catch (RuntimeException e) {       // never lose the picture to the overlay
+                android.util.Log.w("GlScaler", "MR overlay off: " + e);
+                mr.release();
+                mr = null;
+            }
+        }
+        long ts = texture.getTimestamp();             // 0 from some producers (the UVC driver): use the clock
+        EGLExt.eglPresentationTimeANDROID(display, eglSurface, ts != 0 ? ts : System.nanoTime());
+        EGL14.eglSwapBuffers(display, eglSurface);
+    }
+
+    /** The camera picture into the current framebuffer and viewport. */
+    private void drawPicture() {
         GLES20.glUseProgram(program);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId);
@@ -120,9 +155,6 @@ final class GlScaler {
         GLES20.glVertexAttribPointer(aTex, 2, GLES20.GL_FLOAT, false, 16, quad);
         GLES20.glEnableVertexAttribArray(aTex);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
-        long ts = texture.getTimestamp();             // 0 from some producers (the UVC driver): use the clock
-        EGLExt.eglPresentationTimeANDROID(display, eglSurface, ts != 0 ? ts : System.nanoTime());
-        EGL14.eglSwapBuffers(display, eglSurface);
     }
 
     private static int compile(int type, String src) {
@@ -149,6 +181,7 @@ final class GlScaler {
     void release() {
         CountDownLatch done = new CountDownLatch(1);
         handler.post(() -> {
+            if (mr != null) { mr.release(); mr = null; }
             if (input != null) input.release();
             if (texture != null) { texture.release(); texture = null; }
             if (display != EGL14.EGL_NO_DISPLAY) {

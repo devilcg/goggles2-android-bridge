@@ -12,6 +12,7 @@ import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
 import android.view.Surface;
+import com.devilcg.goggles2bridge.mr.MrSession;
 import com.jiangdg.usb.USBMonitor;
 import com.jiangdg.uvc.UVCCamera;
 import com.jiangdg.utils.Size;
@@ -26,10 +27,13 @@ final class UvcSource implements VideoEncoder.Source {
     private UVCCamera camera;
     private GlScaler scaler;
     private String described = "analog receiver";
+    private final MrSession mr;
 
-    UvcSource(Context context, UsbDevice device) {
+    /** {@code mr}: draw the MR gates over the picture, or null. */
+    UvcSource(Context context, UsbDevice device, MrSession mr) {
         this.context = context.getApplicationContext();
         this.device = device;
+        this.mr = mr;
     }
 
     /** The first USB video (UVC) device that is not the goggles, or null. */
@@ -81,11 +85,12 @@ final class UvcSource implements VideoEncoder.Source {
             format = format == UVCCamera.FRAME_FORMAT_MJPEG ? UVCCamera.FRAME_FORMAT_YUYV : UVCCamera.FRAME_FORMAT_MJPEG;
             camera.setPreviewSize(best.width, best.height, format);
         }
-        scaler = new GlScaler(target, width, height, best.width, best.height);
+        scaler = new GlScaler(target, width, height, best.width, best.height, mr == null ? null : mr.renderer(true));
         camera.setPreviewDisplay(scaler.input());
         camera.startPreview();
         described = "analog receiver " + name(device) + ", " + best.width + "x" + best.height
-                + (format == UVCCamera.FRAME_FORMAT_MJPEG ? " MJPEG" : " YUYV") + " fitted into " + width + "x" + height;
+                + (format == UVCCamera.FRAME_FORMAT_MJPEG ? " MJPEG" : " YUYV") + " fitted into " + width + "x" + height
+                + (mr != null ? ", MR gates" : "");
     }
 
     private static Size pick(List<Size> sizes, int maxW, int maxH) {

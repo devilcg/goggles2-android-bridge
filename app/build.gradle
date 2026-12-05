@@ -10,8 +10,14 @@ android {
         applicationId 'com.devilcg.goggles2bridge'
         minSdk 30           // MediaFormat.KEY_LATENCY needs Android 11
         targetSdk 35
-        versionCode 2
-        versionName '0.2.0'
+        versionCode 3
+        versionName '0.3.0'
+        // the native libraries (UVC driver, OpenCV) are for phones: keep the APK small
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+    }
+
+    packaging {
+        jniLibs { pickFirsts += ['**/libc++_shared.so'] }
     }
 
     compileOptions {
@@ -26,5 +32,7 @@ dependencies {
     // see app/libs/NOTICE. Its own log library comes from Maven Central.
     implementation files('libs/libuvc-3.2.9.aar')
     implementation 'com.elvishew:xlog:1.11.0'
+    // MR gates: ArUco markers and camera pose (Apache-2.0), from Maven Central
+    implementation 'org.opencv:opencv:4.10.0'
     testImplementation 'junit:junit:4.13.2'
 }

@@ -24,6 +24,7 @@ import android.os.HandlerThread;
 import android.util.Range;
 import android.util.Size;
 import android.view.Surface;
+import com.devilcg.goggles2bridge.mr.MrSession;
 import java.util.Collections;
 
 final class CameraSource implements VideoEncoder.Source {
@@ -37,10 +38,15 @@ final class CameraSource implements VideoEncoder.Source {
     private volatile CameraCaptureSession session;
     private volatile boolean stopped;
     private String described = "camera";
+    private final MrSession mr;
 
-    CameraSource(Context context, int facing) {
+    CameraSource(Context context, int facing) { this(context, facing, null); }
+
+    /** {@code mr}: draw the MR gates over the picture (always through GlScaler), or null. */
+    CameraSource(Context context, int facing, MrSession mr) {
         this.context = context.getApplicationContext();
         this.facing = facing;
+        this.mr = mr;
     }
 
     private String facingName() { return facing == EXTERNAL ? "USB camera / receiver" : facing == FRONT ? "front camera" : "back camera"; }
@@ -85,6 +91,7 @@ final class CameraSource implements VideoEncoder.Source {
             for (Size s : codecSizes) if (s.getWidth() == width && s.getHeight() == height) direct = true;
         Surface into = target;
         String size = width + "x" + height;
+        if (mr != null) direct = false;     // the gates are drawn by OpenGL
         if (!direct) {          // e.g. a receiver at 720x480: the largest size it has, fitted in by OpenGL
             Size best = null;
             for (Size s : map.getOutputSizes(android.graphics.SurfaceTexture.class)) {
@@ -94,12 +101,14 @@ final class CameraSource implements VideoEncoder.Source {
                         || best.getWidth() > width || best.getHeight() > height))) best = s;
             }
             if (best == null) throw new IllegalStateException("Camera " + id + " lists no picture sizes.");
-            scaler = new GlScaler(target, width, height, best.getWidth(), best.getHeight());
+            scaler = new GlScaler(target, width, height, best.getWidth(), best.getHeight(),
+                    mr == null ? null : mr.renderer(facing == EXTERNAL));
             into = scaler.input();
             size = best.getWidth() + "x" + best.getHeight() + " fitted into " + width + "x" + height;
         }
         final Surface out = into;
-        described = facingName() + " " + id + ", " + size + ", " + range.getLower() + "-" + range.getUpper() + " fps";
+        described = facingName() + " " + id + ", " + size + ", " + range.getLower() + "-" + range.getUpper() + " fps"
+                + (mr != null ? ", MR gates" : "");
 
         thread = new HandlerThread("camera");
         thread.start();

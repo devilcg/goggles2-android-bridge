@@ -2,12 +2,15 @@
 // Two steps on screen: (1) video source - an analog 5.8 GHz receiver (UVC) if one is plugged in, else the
 // phone's camera; (2) goggles - DJI Goggles 2 / Integra on USB (through a hub's USB-A port), Virtual Flight
 // handshake, then sending. Refuses more than one DJI 2ca3:0020 device (Goggles 3 shares the id).
+// Between them, MR gates (from bangguseok-drone-ar): virtual FPV gates on printed ArUco markers, drawn over the
+// picture before it goes to the goggles, with lap times.
 // The gear opens the developer panel: picture override (test picture with a millisecond clock, cameras),
 // resolution, encoder numbers and the log.
 package com.devilcg.goggles2bridge;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -36,7 +39,11 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.devilcg.goggles2bridge.mr.Course;
+import com.devilcg.goggles2bridge.mr.CourseLoader;
+import com.devilcg.goggles2bridge.mr.MrSession;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntConsumer;
@@ -54,6 +61,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private static final int AUTO = 0, TEST = 1, BACK = 2, FRONT = 3;
     private static final String[] PICTURES = {"Auto", "Test", "Back cam", "Front cam"};
     private static final String[] SIZES = {"720p", "1080p"};
+    /** Camera field of view for the MR gates (no calibration): Auto = phone 70°, receiver 110°. */
+    private static final String[] LENSES = {"Auto", "70°", "100°", "130°"};
+    private static final double[] LENS_DEG = {0, 70, 100, 130};
 
     /** What the source step settled on. */
     private enum Kind { NONE, RECEIVER, USB_CAMERA, BACK_CAMERA, FRONT_CAMERA, TEST_PICTURE }
@@ -67,11 +77,15 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private UsbDevice receiverDevice;
     private boolean startAfterSource;   // the goggles step was pressed first: start once the source is ready
 
-    private Step sourceStep, gogglesStep;
+    private Step sourceStep, mrStep, gogglesStep;
+    private String mrCourse;            // null: MR gates off
+    private int lens;
+    private MrSession mrSession;
     private TextView clock, hint, logView, logToggle, vFps, vMbps, vStep, vKey, vP, vDropped, budgetText;
     private View budgetFill;
-    private LinearLayout devPanel, picturePicker, sizePicker;
-    private final TextView[] pictureTabs = new TextView[PICTURES.length], sizeTabs = new TextView[SIZES.length];
+    private LinearLayout devPanel, picturePicker, sizePicker, lensPicker;
+    private final TextView[] pictureTabs = new TextView[PICTURES.length], sizeTabs = new TextView[SIZES.length],
+            lensTabs = new TextView[LENSES.length];
     private final ArrayDeque<String> lines = new ArrayDeque<>();
     private boolean logOpen;
 
@@ -120,6 +134,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
         prefs = getSharedPreferences("bridge", MODE_PRIVATE);
         picture = prefs.getInt("picture", AUTO);
         hd720 = prefs.getBoolean("hd720", true);
+        mrCourse = prefs.getString("mrCourse", null);
+        lens = prefs.getInt("lens", 0);
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -127,9 +143,12 @@ public class MainActivity extends Activity implements Bridge.Listener {
         col.addView(header());
 
         sourceStep = new Step("1", "Video source", "Tap to connect the analog receiver (or the phone camera).", v -> connectSource());
+        mrStep = new Step("MR", "MR gates", "Off. Tap to pick a course.", v -> mrClick());
         gogglesStep = new Step("2", "Goggles", "Tap to connect. Open More › DJI Virtual Flight on the goggles first.", v -> toggleGoggles());
         col.addView(sourceStep.view, gap(20));
+        col.addView(mrStep.view, gap(12));
         col.addView(gogglesStep.view, gap(12));
+        showMr();
 
         hint = label("Phone → USB-C hub → receiver and goggles (goggles with a USB-A to USB-C cable).", 13, MUTED);
         hint.setLineSpacing(dp(3), 1f);
@@ -288,6 +307,12 @@ public class MainActivity extends Activity implements Bridge.Listener {
             prefs.edit().putBoolean("hd720", hd720).apply();
         });
         c.addView(sizePicker, gap(8));
+        c.addView(caps("MR lens (field of view)"), gap(14));
+        lensPicker = segmented(LENSES, lensTabs, lens, i -> {
+            lens = i;
+            prefs.edit().putInt("lens", i).apply();
+        });
+        c.addView(lensPicker, gap(8));
         return card(c);
     }
 
@@ -439,6 +464,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         float a = on ? 0.45f : 1f;
         picturePicker.setAlpha(a);
         sizePicker.setAlpha(a);
+        lensPicker.setAlpha(a);
     }
 
     private void clearMetrics() {
@@ -495,6 +521,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         kind = k;
         sourceStep.set(Step.OK, title, line);
         say("Video source: " + title + ". " + line);
+        showMr();
         if (startAfterSource) {
             startAfterSource = false;
             toggleGoggles();
@@ -504,10 +531,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private VideoEncoder.Source newSource() {
         switch (kind) {
             case TEST_PICTURE: return new PatternSource();
-            case RECEIVER: return new UvcSource(this, receiverDevice);
-            case USB_CAMERA: return new CameraSource(this, CameraSource.EXTERNAL);
-            case FRONT_CAMERA: return new CameraSource(this, CameraSource.FRONT);
-            default: return new CameraSource(this, CameraSource.BACK);
+            case RECEIVER: return new UvcSource(this, receiverDevice, mrSession);
+            case USB_CAMERA: return new CameraSource(this, CameraSource.EXTERNAL, mrSession);
+            case FRONT_CAMERA: return new CameraSource(this, CameraSource.FRONT, mrSession);
+            default: return new CameraSource(this, CameraSource.BACK, mrSession);
         }
     }
 
@@ -518,6 +545,70 @@ public class MainActivity extends Activity implements Bridge.Listener {
             startAfterSource = false;
             sourceStep.set(Step.ERROR, "Video source", "Camera permission is needed for cameras and receivers.");
         }
+    }
+
+    // ---------------------------------------------------------------- MR gates
+
+    /** Before sending: pick a course (or off). While sending with MR on: restart the lap. */
+    private void mrClick() {
+        if (bridge != null) {
+            if (mrSession != null) {
+                mrSession.restart();
+                say("MR gates: lap restarted.");
+            } else {
+                say("Stop sending first to turn the MR gates on.");
+            }
+            return;
+        }
+        List<String> names;
+        List<String> labels = new ArrayList<>();
+        try {
+            names = CourseLoader.names(this);
+            labels.add("Off");
+            for (String n : names) labels.add(courseLine(CourseLoader.load(this, n)));
+        } catch (Exception e) {
+            say("Could not read the courses: " + e.getMessage());
+            return;
+        }
+        final List<String> courseNames = names;
+        new AlertDialog.Builder(this)
+                .setTitle("MR gates: course")
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    if (which == 0) {
+                        mrCourse = null;
+                    } else if (!MrSession.loadOpenCv()) {
+                        say("OpenCV is not available on this phone's CPU: MR gates stay off.");
+                        mrCourse = null;
+                    } else {
+                        mrCourse = courseNames.get(which - 1);
+                    }
+                    prefs.edit().putString("mrCourse", mrCourse).apply();
+                    showMr();
+                })
+                .show();
+    }
+
+    private static String courseLine(Course c) {
+        double size = c.markerList().isEmpty() ? 0 : c.markerList().get(0).size;
+        return String.format(Locale.US, "%s  ·  %s  ·  %d marker%s %.0f cm", c.title, c.level,
+                c.markerList().size(), c.markerList().size() == 1 ? "" : "s", size * 100);
+    }
+
+    private void showMr() {
+        if (mrCourse == null) {
+            mrStep.set(Step.IDLE, "MR gates", "Off. Tap to pick a course: virtual gates on printed markers.");
+            return;
+        }
+        String line;
+        try {
+            Course c = CourseLoader.load(this, mrCourse);
+            line = courseLine(c) + (c.note.isEmpty() ? "" : "\n" + c.note);
+        } catch (Exception e) {
+            line = mrCourse;
+        }
+        if (bridge != null && mrSession != null) line = "Live · tap to restart the lap\n" + line;
+        else if (kind == Kind.TEST_PICTURE) line += "\nNot drawn on the test picture: use a camera or the receiver.";
+        mrStep.set(Step.OK, "MR gates · on", line);
     }
 
     // ---------------------------------------------------------------- step 2: goggles
@@ -563,6 +654,15 @@ public class MainActivity extends Activity implements Bridge.Listener {
             GogglesLink link = new GogglesLink(usb, d);
             say("Opened " + d.getDeviceName() + " (interface 4).");
             boolean phoneCam = kind == Kind.BACK_CAMERA || kind == Kind.FRONT_CAMERA;
+            mrSession = null;
+            if (mrCourse != null && kind != Kind.TEST_PICTURE && MrSession.loadOpenCv()) {
+                try {
+                    mrSession = new MrSession(CourseLoader.load(this, mrCourse), LENS_DEG[lens]);
+                    say("MR gates on: " + mrCourse + ".");
+                } catch (Exception e) {
+                    say("MR gates off: could not read course " + mrCourse + " (" + e.getMessage() + ").");
+                }
+            }
             // Fold4 cameras at 1080p: P-frames of 59-72 KB at 6-5 Mbps, settled at 2.5 Mbps / QP 46
             bridge = new Bridge(link, hd720 ? 1280 : 1920, hd720 ? 720 : 1080, FPS,
                     phoneCam && !hd720 ? 3 : 0, this::newSource, this);
@@ -570,6 +670,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
             gogglesStep.set(Step.BUSY, "Goggles", "Waiting for Virtual Flight on the goggles…");
             clearMetrics();
             lockPickers(true);
+            showMr();
         } catch (Exception e) {
             problem("Could not open the goggles: " + e.getMessage());
         }
@@ -624,7 +725,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
         say(why);
         runOnUiThread(() -> {
             bridge = null;
+            mrSession = null;
             lockPickers(false);
+            showMr();
             if ("Stopped.".equals(why)) gogglesStep.set(Step.IDLE, "Goggles", "Stopped. Tap to connect again.");
             else gogglesStep.set(Step.ERROR, "Goggles", why);
         });

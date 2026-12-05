@@ -1,0 +1,66 @@
+{
+ "name": "desk_tunnel",
+ "title": "Desk tunnel",
+ "level": "Easy",
+ "note": "5 close gates in a straight line",
+ "markers": [
+  {
+   "id": 0,
+   "size": 0.1,
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  }
+ ],
+ "gates": [
+  {
+   "pos": [
+    0,
+    0.2
+   ],
+   "yaw": 0,
+   "w": 0.18,
+   "h": 0.18
+  },
+  {
+   "pos": [
+    0,
+    0.31
+   ],
+   "yaw": 0,
+   "w": 0.18,
+   "h": 0.18
+  },
+  {
+   "pos": [
+    0,
+    0.42
+   ],
+   "yaw": 0,
+   "w": 0.18,
+   "h": 0.18
+  },
+  {
+   "pos": [
+    0,
+    0.53
+   ],
+   "yaw": 0,
+   "w": 0.18,
+   "h": 0.18
+  },
+  {
+   "pos": [
+    0,
+    0.64
+   ],
+   "yaw": 0,
+   "w": 0.18,
+   "h": 0.18
+  }
+ ]
+}
