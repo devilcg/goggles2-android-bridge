@@ -1,0 +1,104 @@
+{
+ "name": "room_dive",
+ "title": "Room dive",
+ "level": "Hard",
+ "note": "A high gate, then straight down to a floor gate. Altitude practice",
+ "markers": [
+  {
+   "id": 0,
+   "size": 0.2,
+   "pos": [
+    0.0,
+    0.0,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 1,
+   "size": 0.2,
+   "pos": [
+    1.5,
+    0.0,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 2,
+   "size": 0.2,
+   "pos": [
+    0.0,
+    1.5,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 3,
+   "size": 0.2,
+   "pos": [
+    1.5,
+    1.5,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  }
+ ],
+ "gates": [
+  {
+   "pos": [
+    0.75,
+    -0.2
+   ],
+   "yaw": 0,
+   "w": 0.5,
+   "h": 0.5,
+   "z0": 0.2
+  },
+  {
+   "pos": [
+    0.75,
+    0.5
+   ],
+   "yaw": 0,
+   "w": 0.5,
+   "h": 0.5,
+   "z0": 0.9
+  },
+  {
+   "pos": [
+    0.75,
+    1.0
+   ],
+   "yaw": 0,
+   "w": 0.5,
+   "h": 0.5,
+   "z0": 0.1
+  },
+  {
+   "pos": [
+    0.75,
+    1.6
+   ],
+   "yaw": 0,
+   "w": 0.5,
+   "h": 0.5,
+   "z0": 0.8
+  },
+  {
+   "pos": [
+    0.75,
+    2.2
+   ],
+   "yaw": 0,
+   "w": 0.5,
+   "h": 0.5,
+   "z0": 0.15
+  }
+ ]
+}

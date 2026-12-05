@@ -7,6 +7,9 @@ video and sends it into **stock (not rooted) DJI Goggles 2** over USB, through t
 **More › DJI Virtual Flight** mode. No computer. **Goggles Integra** uses the same Virtual Flight route and should
 work the same way (not yet tested). Goggles 3 is not supported.
 
+**New: [MR gates](#mr-gates-bangguseok-drone-ar-app-version)**: virtual gates on printed markers with lap times,
+the Bangguseok Drone AR simulator right inside the app (v0.3.0).
+
 Open source (GPL-3.0-or-later). Issues and pull requests are welcome.
 
 ## It works
@@ -65,6 +68,7 @@ What to buy: [Shopping list](#shopping-list-analog-receiver-setup).
 | 1 | Goggles on USB, Virtual Flight handshake, **test picture** (1920x1080, 60 fps, moving bar + ms clock) | **picture shows in the goggles** (Galaxy Z Fold4, Android 16, USB-C hub, Goggles 2 ZV900 build Dec 24 2024); 61 fps sent; with the QP floor on every frame it ran **over 60 s without a stop** |
 | 2 | Phone camera into the goggles (back or front, Camera2 straight into the encoder); measure delay | **works** on the Fold4: back and front camera at 30 fps (the cameras' 1080p limit); **1280x720 is shown by the goggles** and has no blocks when the phone is shaken (1080p did); delay too small to notice by eye, not yet measured |
 | 3 | Analog 5.8 GHz UVC receiver into the goggles: userspace UVC driver ([AndroidUSBCamera](https://github.com/jiangdongguo/AndroidUSBCamera) libuvc, Apache-2.0), picture fitted into 1280x720 with OpenGL; also Camera2 external cameras on phones that offer them | code written, waiting for a receiver |
+| 4 | **MR gates**: virtual gates on ArUco markers over the picture, gate passes, lap times (OpenCV) | code written, not yet flown |
 
 The protocol core (packets, checksums, video packets, session, 56 KB frame guard) is plain Java and is checked
 **byte for byte against goggles-bridge** (`app/src/test`). On the Fold4 the USB link, handshake and
@@ -93,6 +97,33 @@ The receiver must say **UVC** (shows up as a USB camera) and **OTG**. Any of the
 | **USB-A to USB-C data cable** (not charge-only) | goggles into a USB-A port of the hub | ₩5,000 |
 
 Not compatible: digital systems (DJI O3/O4, Walksnail, HDZero) - they are not analog. Prices are rough (Dec 2026).
+
+## MR gates (Bangguseok Drone AR, app version)
+
+**Virtual FPV gates over the analog picture, in DJI Goggles 2.** Put a few printed ArUco markers on the floor or a
+wall and you have a course anywhere (living room, gym, field) without real gates. This is the PC
+[Bangguseok Drone AR simulator](https://github.com/devilcg/bangguseok-drone-ar) (`mr_gates.py`) moved into the
+phone app: **no computer**.
+
+```
+[drone camera] ─5.8 GHz─ [receiver (UVC)] ── phone: find markers → draw gates + lap time → H.264 ── [DJI Goggles 2]
+```
+
+- **Use**: tap the **MR gates** card under **① Video source** and pick a course, then start **② Goggles** as usual.
+  The gates show over the picture (next gate yellow, passed gates green) with a heads-up display top left
+  (marker status, gates, lap time).
+- **Laps**: after the last gate the lap time (LAST / BEST) is recorded and the next lap starts at once. Tap the card
+  while flying to reset.
+- **Courses**: the 22 courses of the AR repository are built in: desk (one 10 cm marker), upright marker, room (four
+  20 cm), big (six 50 cm, for fast analog flying). Print markers with *Print markers* on the
+  [web version](https://devilcg.github.io/bangguseok-drone-ar/) or `python mr_gates.py --print-markers --course courses/room.json`.
+- **Lens**: no calibration; the focal length comes from a field of view: phone camera 70°, receiver 110° by default.
+  If gates seem to float off the markers, try 100° / 130° under **MR lens** in the developer panel (⚙).
+- **Without a receiver**: ① falls back to the phone's back camera; hold the phone, look at the markers and walk
+  through the gates.
+- Inside: the camera picture is read back through OpenGL at 960 px or less, OpenCV (ArUco 4x4_50, solvePnP) gives the
+  camera pose, and the gates are drawn into the same frame before it goes to the encoder. Without a marker the last
+  pose is kept for 0.4 s.
 
 ## Build from source (macOS / Linux)
 
@@ -171,4 +202,4 @@ Same route as the PC bridge of [shramko-goggles-link](https://github.com/AndriiS
 GPL-3.0-or-later. The protocol code is ported from **goggles-bridge** by Ammaar Alam (GPL-3.0). Thanks to
 **Andrii Shramko** and the shramko-goggles-link contributors. The UVC receiver driver is the libuvc module of
 [AndroidUSBCamera](https://github.com/jiangdongguo/AndroidUSBCamera) by Jiangdongguo (Apache-2.0, based on
-saki4510t/UVCCamera; see `app/libs/NOTICE`). App logo: AERORUSH FPV. Not affiliated with DJI.
+saki4510t/UVCCamera; see `app/libs/NOTICE`). MR gates use [OpenCV](https://opencv.org) (Apache-2.0, from Maven Central). App logo: AERORUSH FPV. Not affiliated with DJI.

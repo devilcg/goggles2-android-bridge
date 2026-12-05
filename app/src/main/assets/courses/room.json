@@ -1,0 +1,94 @@
+{
+ "name": "room",
+ "title": "Room basic",
+ "level": "Beginner",
+ "note": "Four 20 cm markers on the floor in a 1.5 m square (0 start, 1 right, 2 ahead, 3 right-ahead)",
+ "markers": [
+  {
+   "id": 0,
+   "size": 0.2,
+   "pos": [
+    0.0,
+    0.0,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 1,
+   "size": 0.2,
+   "pos": [
+    1.5,
+    0.0,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 2,
+   "size": 0.2,
+   "pos": [
+    0.0,
+    1.5,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  },
+  {
+   "id": 3,
+   "size": 0.2,
+   "pos": [
+    1.5,
+    1.5,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  }
+ ],
+ "gates": [
+  {
+   "pos": [
+    0.75,
+    0.6
+   ],
+   "yaw": 0,
+   "w": 0.5,
+   "h": 0.5,
+   "z0": 0.2
+  },
+  {
+   "pos": [
+    1.6,
+    2.2
+   ],
+   "yaw": 60,
+   "w": 0.5,
+   "h": 0.5,
+   "z0": 0.3
+  },
+  {
+   "pos": [
+    0.6,
+    2.6
+   ],
+   "yaw": 180,
+   "w": 0.5,
+   "h": 0.5,
+   "z0": 0.4
+  },
+  {
+   "pos": [
+    -0.3,
+    1.2
+   ],
+   "yaw": 220,
+   "w": 0.6,
+   "h": 0.6,
+   "z0": 0.2
+  }
+ ]
+}

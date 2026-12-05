@@ -1,0 +1,79 @@
+{
+ "name": "wall_ladder",
+ "title": "Upright marker ladder",
+ "level": "Medium",
+ "note": "Height goes up and down as you approach the marker",
+ "markers": [
+  {
+   "id": 0,
+   "size": 0.1,
+   "pos": [
+    0,
+    0,
+    0.12
+   ],
+   "plane": "wall",
+   "yaw": 0
+  }
+ ],
+ "gates": [
+  {
+   "pos": [
+    0,
+    -0.9
+   ],
+   "yaw": 0,
+   "w": 0.16,
+   "h": 0.16
+  },
+  {
+   "pos": [
+    0,
+    -0.75
+   ],
+   "yaw": 0,
+   "w": 0.16,
+   "h": 0.16,
+   "z0": 0.05
+  },
+  {
+   "pos": [
+    0,
+    -0.6
+   ],
+   "yaw": 0,
+   "w": 0.16,
+   "h": 0.16,
+   "z0": 0.1
+  },
+  {
+   "pos": [
+    0,
+    -0.45
+   ],
+   "yaw": 0,
+   "w": 0.16,
+   "h": 0.16,
+   "z0": 0.05
+  },
+  {
+   "pos": [
+    0,
+    -0.3
+   ],
+   "yaw": 0,
+   "w": 0.16,
+   "h": 0.16
+  },
+  {
+   "pos": [
+    0,
+    -0.15
+   ],
+   "yaw": 0,
+   "w": 0.16,
+   "h": 0.16,
+   "z0": 0.05
+  }
+ ]
+}

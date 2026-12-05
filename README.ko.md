@@ -7,6 +7,9 @@
 컴퓨터는 필요 없다. **Goggles Integra**도 같은 Virtual Flight 경로라 똑같이 동작할 것으로 본다(아직 미검증).
 Goggles 3는 지원하지 않는다.
 
+**새 기능: [MR 게이트](#mr-게이트-방구석-드론-ar-앱-버전)** — 인쇄한 마커 위에 가상 게이트를 띄우고 랩타임을 재는
+방구석 드론 AR을 앱 안에서 바로(v0.3.0).
+
 오픈소스(GPL-3.0-or-later). 이슈와 PR 환영.
 
 ## 동작 확인
@@ -50,6 +53,7 @@ Goggles 3는 지원하지 않는다.
 | 1 | 고글 USB 연결, Virtual Flight 핸드셰이크, **테스트 화면**(1920x1080, 60fps, 움직이는 막대 + ms 시계) | **고글에 화면 나옴** (갤럭시 Z 폴드4, 안드로이드 16, USB-C 허브, 고글2 ZV900 2024-12-24 빌드); 61fps 전송; 모든 프레임에 QP 하한을 건 뒤 **60초 넘게 끊김 없이 동작** |
 | 2 | 휴대폰 카메라 영상을 고글로(후면/전면, Camera2에서 인코더로 바로), 지연 측정 | **동작함** (폴드4): 후면·전면 카메라 30fps; **고글이 1280x720도 표시**하고 폰을 흔들어도 깍두기 없음(1080p는 있었음); 눈으로는 지연을 못 느낄 정도, 측정 전 |
 | 3 | 아날로그 5.8GHz UVC 수신기를 고글로: 사용자 공간 UVC 드라이버(AndroidUSBCamera libuvc, Apache-2.0), OpenGL로 1280x720에 맞춤; 외부 카메라를 지원하는 폰은 Camera2로도 | 코드 작성, 수신기 대기 |
+| 4 | **MR 게이트**: 영상 위에 ArUco 마커 기반 가상 게이트, 통과 판정, 랩타임(OpenCV) | 코드 작성, 실기 테스트 전 |
 
 통신 핵심부(패킷, CRC, 영상 패킷, 세션, 56KB 프레임 제한)는 순수 Java이고, **goggles-bridge와 바이트 단위로
 같은지** 테스트한다(`app/src/test`). 폴드4에서 USB 연결, 핸드셰이크, Virtual Flight는 동작한다. 퀄컴 인코더(`c2.qti.avc.encoder`)가 56KB 넘는 프레임을 만들 때가 있어, 앱이 비트레이트와 QP 하한을 단계적으로 낮춰 맞춘다.
@@ -76,6 +80,30 @@ Goggles 3는 지원하지 않는다.
 | **USB-A to USB-C 데이터 케이블** (충전 전용 X) | 고글을 허브의 USB-A 포트에 연결 | 5천 원 |
 
 안 되는 것: 디지털 시스템(DJI O3/O4, Walksnail, HDZero)은 아날로그가 아니라 수신 불가. 가격은 대략치(2026년 12월).
+
+## MR 게이트 (방구석 드론 AR, 앱 버전)
+
+**아날로그 수신 영상 위에 가상 FPV 게이트를 띄워 고글2로 본다.** 바닥이나 벽에 인쇄한 ArUco 마커 몇 장만 두면,
+진짜 게이트 없이 거실·체육관·비행장 어디서든 코스가 생긴다. PC용
+[방구석 드론 AR 시뮬레이터](https://github.com/devilcg/bangguseok-drone-ar)(`mr_gates.py`)를 휴대폰 앱 안으로 옮긴
+것이라 **컴퓨터가 필요 없다.**
+
+```
+[드론 카메라] ─5.8GHz─ [수신기 (UVC)] ── 휴대폰: 마커 인식 → 게이트·랩타임 합성 → H.264 ── [DJI Goggles 2]
+```
+
+- **사용법**: 앱의 **① Video source** 아래 **MR gates** 카드를 눌러 코스를 고른다 → **② Goggles**로 평소처럼
+  시작. 영상 위에 게이트(다음 게이트 노란색, 통과하면 초록색)와 왼쪽 위 HUD(마커 상태, 게이트 수, 랩타임)가 뜬다.
+- **랩**: 마지막 게이트를 통과하면 랩타임(LAST/BEST)이 기록되고 바로 다음 랩이 시작된다. 비행 중 카드를 누르면 랩
+  초기화.
+- **코스**: 저장소의 코스 22개를 그대로 넣었다 — 책상(10cm 마커 1장), 세워 둔 마커, 방(20cm 4장), 큰 코스(50cm 6장,
+  빠른 아날로그 비행용). 마커 인쇄는 [웹 버전](https://devilcg.github.io/bangguseok-drone-ar/)의 *Print markers*나
+  `python mr_gates.py --print-markers --course courses/room.json`.
+- **렌즈**: 보정 없이 화각으로 계산한다. 기본은 폰 카메라 70°, 수신기 110°. 게이트가 마커에서 떠 보이면
+  개발자 패널(⚙)의 **MR lens**에서 100°/130°로 바꿔 본다.
+- **수신기 없이 시험**: ①이 폰 후면 카메라를 쓰므로, 폰을 들고 마커를 비추며 게이트 사이를 지나가 보면 된다.
+- 내부: 카메라 영상을 OpenGL로 960px 이하로 줄여 읽고 OpenCV(ArUco 4x4_50, solvePnP)로 자세를 구한 뒤, 같은
+  프레임에 게이트를 그려 인코더로 보낸다. 마커가 안 보이면 0.4초 동안 마지막 위치를 유지한다.
 
 ## 소스에서 빌드 (macOS / Linux)
 
@@ -137,4 +165,4 @@ Java가 없으면 JDK 17을 설치하고 `export JAVA_HOME=...`(예: `uv run --w
 GPL-3.0-or-later. 통신 코드는 Ammaar Alam의 **goggles-bridge**(GPL-3.0)를 옮긴 것이다. **Andrii Shramko**와
 shramko-goggles-link 기여자들께 감사. UVC 수신기 드라이버는 Jiangdongguo의
 [AndroidUSBCamera](https://github.com/jiangdongguo/AndroidUSBCamera) libuvc 모듈(Apache-2.0, saki4510t/UVCCamera
-기반, `app/libs/NOTICE` 참고). 앱 로고: AERORUSH FPV. DJI와는 관계없다.
+기반, `app/libs/NOTICE` 참고). MR 게이트는 [OpenCV](https://opencv.org)(Apache-2.0, Maven Central)를 쓴다. 앱 로고: AERORUSH FPV. DJI와는 관계없다.

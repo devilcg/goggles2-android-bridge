@@ -1,0 +1,57 @@
+{
+ "name": "desk",
+ "title": "Desk basic",
+ "level": "Beginner",
+ "note": "Lay marker 0 (10 cm) flat on the desk. 4 gates straight ahead",
+ "markers": [
+  {
+   "id": 0,
+   "size": 0.1,
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "plane": "floor",
+   "yaw": 0
+  }
+ ],
+ "gates": [
+  {
+   "pos": [
+    0,
+    0.08
+   ],
+   "yaw": 337,
+   "w": 0.16,
+   "h": 0.16
+  },
+  {
+   "pos": [
+    0.18,
+    0.5
+   ],
+   "yaw": 8,
+   "w": 0.16,
+   "h": 0.16
+  },
+  {
+   "pos": [
+    -0.1,
+    0.8
+   ],
+   "yaw": 8,
+   "w": 0.16,
+   "h": 0.16
+  },
+  {
+   "pos": [
+    0.1,
+    1.1
+   ],
+   "yaw": 326,
+   "w": 0.16,
+   "h": 0.16
+  }
+ ]
+}
