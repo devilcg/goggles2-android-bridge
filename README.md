@@ -9,6 +9,28 @@ work the same way (not yet tested). Goggles 3 is not supported.
 
 Open source (GPL-3.0-or-later). Issues and pull requests are welcome.
 
+## It works
+
+First live test, 5 December 2026: Galaxy Z Fold4 (Android 16) → USB-C hub → stock DJI Goggles 2
+(firmware build Dec 24 2024). Test picture and phone camera at 1280x720, 30-60 fps, no dropped frames, delay too
+small to notice by eye. The analog receiver path is in the app and waits for a receiver to test.
+
+<p align="center">
+  <a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" width="320" alt="Test picture with a running clock inside the DJI Goggles 2 eyepiece"></a><br>
+  <sub>Through the goggles' eyepiece: the test picture with its running clock. <a href="docs/media/demo.mp4">Full video (52 s)</a></sub>
+</p>
+
+| Phone camera in the goggles | The app, live | Goggles and phone |
+|---|---|---|
+| <img src="docs/media/goggles-view.jpg" width="260" alt="Phone camera picture seen through the goggles' lens"> | <img src="docs/media/app-live.jpg" width="260" alt="App with both steps green: Phone camera, Live 30 fps 1280x720"> | <img src="docs/media/goggles-and-phone.jpg" width="260" alt="DJI Goggles 2 showing the picture, phone app beside it"> |
+
+<details><summary>Developer log from the same session</summary>
+
+<img src="docs/media/app-log.jpg" width="420" alt="Earlier app screen: 30 fps, 1.3 Mbps, no dropped frames, handshake with DJI Goggles 2 ZV900">
+
+The encoder steps down (bitrate and QP floor) until every frame fits the goggles' 56 KB cap, then runs with no drops.
+</details>
+
 ## Quick start
 
 1. **Download the APK** from [Releases](https://github.com/devilcg/goggles2-android-bridge/releases/latest)

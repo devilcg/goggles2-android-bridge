@@ -9,6 +9,14 @@ Goggles 3는 지원하지 않는다.
 
 오픈소스(GPL-3.0-or-later). 이슈와 PR 환영.
 
+## 동작 확인
+
+2026년 12월 5일 첫 실기 테스트: 갤럭시 Z 폴드4(안드로이드 16) → USB-C 허브 → 순정 DJI Goggles 2. 테스트 화면과
+폰 카메라 1280x720, 30~60fps, 버린 프레임 0, 눈으로 못 느낄 만큼의 지연. 영상과 사진은
+[영어 README](README.md#it-works)에 있다.
+
+<p align="center"><a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" width="320" alt="고글 접안렌즈 안의 테스트 화면"></a></p>
+
 ## 빠른 시작
 
 1. [Releases](https://github.com/devilcg/goggles2-android-bridge/releases/latest)에서 **APK 다운로드**

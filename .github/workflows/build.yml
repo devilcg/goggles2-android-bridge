@@ -20,7 +20,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      # the runner image already has the Android SDK (ANDROID_HOME); AGP fetches platform 35 if missing
       - name: Tests and APK
         run: ./gradlew --no-daemon test assembleDebug
       - name: Name the APK
