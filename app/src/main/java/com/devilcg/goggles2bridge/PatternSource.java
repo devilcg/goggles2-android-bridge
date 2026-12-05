@@ -29,8 +29,8 @@ final class PatternSource implements VideoEncoder.Source {
 
     private void draw(Surface surface, int w, int h, int fps) {
         Paint bg = new Paint(), bar = new Paint(), text = new Paint(Paint.ANTI_ALIAS_FLAG), small = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setColor(Color.rgb(12, 16, 40));
-        bar.setColor(Color.rgb(255, 60, 170));
+        bg.setColor(Color.rgb(16, 16, 16));
+        bar.setColor(Color.rgb(240, 142, 69));
         text.setColor(Color.WHITE);
         text.setTextSize(150);
         text.setTextAlign(Paint.Align.CENTER);

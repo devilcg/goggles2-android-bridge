@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Splash icon: the AERORUSH drone pops in and turns a little. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/splash_icon_static">
+    <target android:name="pop" android:animation="@animator/splash_pop" />
+</animated-vector>

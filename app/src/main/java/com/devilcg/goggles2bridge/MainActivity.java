@@ -43,9 +43,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private static final String ACTION_PERMISSION = "com.devilcg.goggles2bridge.USB_PERMISSION";
     private static final int FPS = 60;
 
-    // colours
-    private static final int BG = 0xFF0A0E1A, CARD = 0xFF141A2B, CARD2 = 0xFF1D2540, TEXT = 0xFFF2F4FA,
-            MUTED = 0xFF8A93AD, PINK = 0xFFFF3CAA, PURPLE = 0xFF7B5CFF, GREEN = 0xFF3DDC97,
+    // colours: AERORUSH FPV orange on near-black, like the club logo
+    private static final int BG = 0xFF0E0E10, CARD = 0xFF18181C, CARD2 = 0xFF24242A, TEXT = 0xFFF4F2EF,
+            MUTED = 0xFF8F8C95, PINK = 0xFFF08E45, PURPLE = 0xFFE5572E, GREEN = 0xFF3DDC97,
             YELLOW = 0xFFFFD54F, RED = 0xFFFF5C6C;
 
     private static final String[] SOURCES = {"Test picture", "Back camera", "Front camera"};
@@ -89,8 +89,6 @@ public class MainActivity extends Activity implements Bridge.Listener {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
         usb = (UsbManager) getSystemService(USB_SERVICE);
 
         LinearLayout col = new LinearLayout(this);
@@ -142,12 +140,19 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private View header() {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.ic_aerorush_mark);
+        logo.setPadding(dp(8), dp(8), dp(8), dp(8));
+        logo.setBackground(round(CARD, 14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        lp.rightMargin = dp(14);
+        row.addView(logo, lp);
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
         TextView title = label("Goggles Bridge", 26, TEXT);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         titles.addView(title);
-        titles.addView(label("DJI Goggles 2 · Integra  ·  Virtual Flight over USB", 13, MUTED));
+        titles.addView(label("AERORUSH FPV  ·  DJI Goggles 2 / Integra", 13, MUTED));
         row.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout pill = new LinearLayout(this);
