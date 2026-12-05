@@ -28,6 +28,8 @@ final class VideoEncoder {
         void stop();
         /** One line for the log, valid after start(). */
         String describe();
+        /** The frame rate this source really gives when {@code wanted} is asked for (a camera may only do 30). */
+        default int frameRate(int wanted) throws Exception { return wanted; }
     }
 
     private final int fps, bitrate, qpMin;
@@ -38,6 +40,7 @@ final class VideoEncoder {
     private Thread drainer;
     private volatile boolean running;
     private volatile String encoderName = "?";
+    private volatile int actualFps;
 
     /** {@code qpMin} > 0 raises the lowest quantizer of keyframes and of the frames in between (Android 12+):
      *  smaller, softer frames. Only a floor: rate control still lowers quality further when it has to. */
@@ -51,8 +54,11 @@ final class VideoEncoder {
 
     String encoderName() { return encoderName; }
     String sourceName() { return source.describe(); }
+    int fps() { return actualFps; }
 
     void start() throws Exception {
+        int fps = source.frameRate(this.fps);   // tell the encoder the real rate: its per-frame budget depends on it
+        actualFps = fps;
         MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, WIDTH, HEIGHT);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);

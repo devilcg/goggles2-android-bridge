@@ -177,7 +177,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
         try {
             GogglesLink link = new GogglesLink(usb, d);
             say("Opened " + d.getDeviceName() + " (interface 4).");
-            bridge = new Bridge(link, FPS, this::newSource, this);
+            // Fold4 cameras at 1080p: P-frames of 59-72 KB at 6-5 Mbps, settled at 2.5 Mbps / QP 46
+            bridge = new Bridge(link, FPS, source == 0 ? 0 : 3, this::newSource, this);
             bridge.start();
             startButton.setText("Stop");
         } catch (Exception e) {

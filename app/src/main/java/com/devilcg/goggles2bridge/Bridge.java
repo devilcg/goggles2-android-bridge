@@ -42,7 +42,9 @@ final class Bridge implements VideoEncoder.Sink {
     private final java.util.function.Supplier<VideoEncoder.Source> sources;
 
     /** {@code sources} makes a fresh picture source each time the encoder (re)starts. */
-    Bridge(GogglesLink link, int fps, java.util.function.Supplier<VideoEncoder.Source> sources, Listener ui) {
+    /** {@code firstStep}: where on the ladder to begin (a camera picture needs a lower step than the test picture). */
+    Bridge(GogglesLink link, int fps, int firstStep, java.util.function.Supplier<VideoEncoder.Source> sources, Listener ui) {
+        this.step = Math.max(0, Math.min(firstStep, LADDER.length - 1));
         this.link = link;
         this.sources = sources;
         this.fps = fps;
@@ -57,7 +59,7 @@ final class Bridge implements VideoEncoder.Sink {
         encoder = new VideoEncoder(fps, bitrate, qp, sources.get(), this);
         encoder.start();
         ui.status(String.format("Encoder step %d/%d, %s, %s: %dx%d, %d fps, %.1f Mbps, QP >= %d, keyframe every 1 s, cap %d bytes a frame.",
-                step + 1, LADDER.length, encoder.sourceName(), encoder.encoderName(), VideoEncoder.WIDTH, VideoEncoder.HEIGHT, fps, bitrate / 1e6, qp,
+                step + 1, LADDER.length, encoder.sourceName(), encoder.encoderName(), VideoEncoder.WIDTH, VideoEncoder.HEIGHT, encoder.fps(), bitrate / 1e6, qp,
                 FrameGuard.MAX_FRAME_BYTES));
     }
 

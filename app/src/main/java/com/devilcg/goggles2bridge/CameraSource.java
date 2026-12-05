@@ -38,13 +38,24 @@ final class CameraSource implements VideoEncoder.Source {
         this.front = front;
     }
 
+    private String cameraId;
+    private Range<Integer> range;
+
     @Override public String describe() { return described; }
+
+    @Override public int frameRate(int wanted) throws Exception {
+        CameraManager cm = context.getSystemService(CameraManager.class);
+        cameraId = pick(cm);
+        if (cameraId == null) throw new IllegalStateException("No " + (front ? "front" : "back") + " camera found.");
+        range = pickRange(cm.getCameraCharacteristics(cameraId), wanted);
+        return range.getUpper();
+    }
 
     @SuppressLint("MissingPermission")   // MainActivity asks for CAMERA before choosing this source
     @Override public void start(Surface target, int width, int height, int fps, VideoEncoder.Sink errors) throws Exception {
         CameraManager cm = context.getSystemService(CameraManager.class);
-        String id = pick(cm);
-        if (id == null) throw new IllegalStateException("No " + (front ? "front" : "back") + " camera found.");
+        if (cameraId == null) frameRate(fps);
+        String id = cameraId;
         CameraCharacteristics cc = cm.getCameraCharacteristics(id);
         StreamConfigurationMap map = cc.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
         boolean sizeOk = false;
@@ -52,7 +63,6 @@ final class CameraSource implements VideoEncoder.Source {
             for (Size s : map.getOutputSizes(MediaCodec.class))
                 if (s.getWidth() == width && s.getHeight() == height) sizeOk = true;
         if (!sizeOk) throw new IllegalStateException("Camera " + id + " cannot give " + width + "x" + height + " to the encoder.");
-        Range<Integer> range = pickRange(cc, fps);
         described = (front ? "front" : "back") + " camera " + id + ", " + range.getLower() + "-" + range.getUpper() + " fps";
 
         thread = new HandlerThread("camera");
