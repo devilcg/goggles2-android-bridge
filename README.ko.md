@@ -94,6 +94,12 @@ Goggles 3는 지원하지 않는다.
 </p>
 <p align="center"><sub>AERORUSH Room Circuit 01: 코스 설계도와 출발 직전 고글 화면 (디자인 시안 렌더링)</sub></p>
 
+<p align="center">
+  <img src="docs/media/mr-web-practice.png" width="49%" alt="연습 모드: START 통과 직후 GO!">
+  <img src="docs/media/mr-web-race.png" width="49%" alt="레이스 모드: 카운트다운 중 FALSE START">
+</p>
+<p align="center"><sub>실제 실행 화면(방구석 AR 웹 버전): 바닥의 마커를 실제로 인식해서 나온 게이트다. 이 앱도 같은 게이트·OSD·레이스 모드이고, 드론 영상 위에 이 게이트가 나타난다. 왼쪽: 연습 모드 START 통과 직후, 오른쪽: 레이스 카운트다운 중 FALSE START.</sub></p>
+
 ```
 [드론 카메라] ─5.8GHz─ [수신기 (UVC)] ── 휴대폰: 마커 인식 → 게이트·OSD 합성 → H.264 ── [DJI Goggles 2]
 ```

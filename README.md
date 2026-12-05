@@ -111,6 +111,12 @@ phone app: **no computer**.
 </p>
 <p align="center"><sub>AERORUSH Room Circuit 01: course map and the goggles view before the start (design renders)</sub></p>
 
+<p align="center">
+  <img src="docs/media/mr-web-practice.png" width="49%" alt="Practice: GO! after the start gate">
+  <img src="docs/media/mr-web-race.png" width="49%" alt="Race: FALSE START during the countdown">
+</p>
+<p align="center"><sub>Running (Bangguseok AR web version): the gates come from real marker detection on the floor markers. This app draws the same gates, OSD and race mode, over the drone video. Left: practice just after the start gate; right: race countdown with a false start.</sub></p>
+
 ```
 [drone camera] ─5.8 GHz─ [receiver (UVC)] ── phone: find markers → draw gates + OSD → H.264 ── [DJI Goggles 2]
 ```
