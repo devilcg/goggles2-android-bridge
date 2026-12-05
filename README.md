@@ -108,7 +108,7 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties     # your SDK folde
 ```
 
 No Java? `export JAVA_HOME=...` to a JDK 17 (for example one installed with `uv run --with install-jdk`).
-Every push is also built on GitHub Actions; a `v*` tag publishes the APK as a release.
+Every push is built on GitHub Actions; raising `versionName` in `app/build.gradle` (with `docs/releases/v<version>.md`) publishes a release with the APK.
 
 ## Use (phase 1)
 

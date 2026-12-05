@@ -91,7 +91,7 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties     # 내 SDK 폴더
 ```
 
 Java가 없으면 JDK 17을 설치하고 `export JAVA_HOME=...`(예: `uv run --with install-jdk`로 설치).
-푸시할 때마다 GitHub Actions에서도 빌드되고, `v*` 태그를 붙이면 APK가 릴리스로 올라간다.
+푸시할 때마다 GitHub Actions에서 빌드되고, `app/build.gradle`의 `versionName`을 올리면(`docs/releases/v<버전>.md` 포함) APK가 든 릴리스가 자동으로 올라간다.
 
 ## 사용법 (1단계)
 
