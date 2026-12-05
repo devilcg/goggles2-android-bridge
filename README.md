@@ -38,6 +38,20 @@ bitrate and QP floor down until they fit.
   route; it shares the USB id and is refused after its identity reply.
 - Phase 3: a 5.8 GHz receiver that shows up as a USB camera (UVC), e.g. Eachine ROTG02 or Skydroid 5.8G UVC.
 
+## Shopping list (analog receiver setup)
+
+The receiver must say **UVC** (shows up as a USB camera) and **OTG**. Any of these:
+
+| Item | Why | About |
+|---|---|---|
+| **Eachine ROTG02** (5.8 GHz, 150 ch, diversity, UVC OTG) | the common one; FPV apps see it as "USB2.0 PC Camera"; about 100 ms on its own | £26 / ₩45,000 |
+| **Skydroid 5.8G UVC** (dual antenna OTG receiver) | same idea, often sold with a USB-C lead | $40 / ₩55,000 |
+| **EWRF 5.8G 48CH OTG UVC** | older, 48 channels | $55 |
+| **USB-C hub** with **2+ USB-A ports** and **USB-C PD pass-through** | receiver and goggles on one phone; PD keeps the phone charged | ₩20,000-40,000 |
+| **USB-A to USB-C data cable** (not charge-only) | goggles into a USB-A port of the hub | ₩5,000 |
+
+Not compatible: digital systems (DJI O3/O4, Walksnail, HDZero) - they are not analog. Prices are rough (Dec 2026).
+
 ## Build and install (macOS / Linux)
 
 Needs JDK 17+ and the Android SDK (platform 35).
