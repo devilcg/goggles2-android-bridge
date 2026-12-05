@@ -27,7 +27,7 @@ final class PatternEncoder {
         void onError(Exception e);
     }
 
-    private final int fps, bitrate;
+    private final int fps, bitrate, qpIMin;
     private final Sink sink;
     private MediaCodec codec;
     private Surface surface;
@@ -35,9 +35,11 @@ final class PatternEncoder {
     private volatile boolean running;
     private volatile String encoderName = "?";
 
-    PatternEncoder(int fps, int bitrateBps, Sink sink) {
+    /** {@code qpIMin} > 0 raises the lowest quantizer of keyframes (Android 12+): smaller, softer keyframes. */
+    PatternEncoder(int fps, int bitrateBps, int qpIMin, Sink sink) {
         this.fps = fps;
         this.bitrate = bitrateBps;
+        this.qpIMin = qpIMin;
         this.sink = sink;
     }
 
@@ -56,6 +58,10 @@ final class PatternEncoder {
         f.setInteger(MediaFormat.KEY_PRIORITY, 0);                 // real time
         f.setInteger(MediaFormat.KEY_LATENCY, 1);
         f.setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1);
+        if (qpIMin > 0 && android.os.Build.VERSION.SDK_INT >= 31) {
+            f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MIN, qpIMin);
+            f.setInteger(MediaFormat.KEY_VIDEO_QP_I_MAX, 51);
+        }
         codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
         encoderName = codec.getName();
         try {

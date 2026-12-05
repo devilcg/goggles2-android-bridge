@@ -23,7 +23,11 @@ final class Bridge implements PatternEncoder.Sink {
 
     private final GogglesLink link;
     private final Listener ui;
-    private final int fps, bitrate;
+    private final int fps;
+    /** Encoder settings tried in order when keyframes come out over the cap: bitrate (bps), lowest keyframe QP.
+     *  Galaxy Z Fold4 (c2.qti.avc.encoder) at 8 Mbps / no QP floor gave keyframes of 58-68 KB on the test picture. */
+    static final int[][] LADDER = {{6_000_000, 30}, {5_000_000, 34}, {4_000_000, 38}, {3_000_000, 42}};
+    private int step;
     private final BlockingQueue<byte[]> incoming = new ArrayBlockingQueue<>(256);
     private final BlockingQueue<byte[]> frames = new ArrayBlockingQueue<>(4);
     private volatile byte[] config;
@@ -34,11 +38,22 @@ final class Bridge implements PatternEncoder.Sink {
     private Thread loop, reader;
     private volatile PatternEncoder encoder;
 
-    Bridge(GogglesLink link, int fps, int bitrateBps, Listener ui) {
+    Bridge(GogglesLink link, int fps, Listener ui) {
         this.link = link;
         this.fps = fps;
-        this.bitrate = bitrateBps;
         this.ui = ui;
+    }
+
+    private void startEncoder() throws Exception {
+        int bitrate = LADDER[step][0], qp = LADDER[step][1];
+        config = null;
+        frames.clear();
+        behind = false;
+        encoder = new PatternEncoder(fps, bitrate, qp, this);
+        encoder.start();
+        ui.status(String.format("Encoder %s: %dx%d, %d fps, %.1f Mbps, keyframe QP >= %d, keyframe every 1 s, cap %d bytes a frame.",
+                encoder.encoderName(), PatternEncoder.WIDTH, PatternEncoder.HEIGHT, fps, bitrate / 1e6, qp,
+                FrameGuard.MAX_FRAME_BYTES));
     }
 
     void start() {
@@ -71,6 +86,7 @@ final class Bridge implements PatternEncoder.Sink {
         Duml.Stream decoder = new Duml.Stream();
         Duml.VideoPacketizer packetizer = new Duml.VideoPacketizer(0);
         FrameGuard guard = new FrameGuard();
+        long largestKey = 0;
         String why = "Stopped.";
         long sent = 0, bytes = 0, keyframes = 0;
         double lastStats = now(), sendMsMax = 0;
@@ -85,11 +101,7 @@ final class Bridge implements PatternEncoder.Sink {
                 for (Duml.Packet p : session.poll(now())) send(p);
                 if (session.state() == ControlSession.State.READY && encoder == null) {
                     ui.status("Goggles answered: " + session.model() + " (" + session.identity() + "). Virtual Flight mode on.");
-                    encoder = new PatternEncoder(fps, bitrate, this);
-                    encoder.start();
-                    ui.status(String.format("Encoder %s: %dx%d, %d fps, %.1f Mbps, keyframe every 1 s, cap %d bytes a frame.",
-                            encoder.encoderName(), PatternEncoder.WIDTH, PatternEncoder.HEIGHT, fps, bitrate / 1e6,
-                            FrameGuard.MAX_FRAME_BYTES));
+                    startEncoder();
                 }
                 if (encoderError != null) throw encoderError;
                 if (session.state() != ControlSession.State.READY) {
@@ -107,11 +119,21 @@ final class Bridge implements PatternEncoder.Sink {
                 if (v == FrameGuard.Verdict.DROP_OVERSIZE) {
                     ui.status("A frame of " + au.length + " bytes was over the " + FrameGuard.MAX_FRAME_BYTES
                             + "-byte limit: not sent, sending goes on from the next keyframe.");
-                    encoder.requestKeyframe();
+                    if (step + 1 < LADDER.length) {        // smaller keyframes: restart the encoder one step down
+                        step++;
+                        encoder.stop();
+                        guard = new FrameGuard();
+                        startEncoder();
+                    } else {
+                        encoder.requestKeyframe();
+                    }
                     continue;
                 }
                 if (v != FrameGuard.Verdict.SEND) continue;
-                if (AnnexB.isIdr(au)) keyframes++;
+                if (AnnexB.isIdr(au)) {
+                    keyframes++;
+                    largestKey = Math.max(largestKey, au.length);
+                }
                 double t0 = now();
                 byte[] wire = packetizer.packetize(au, session::reserveSequence, System.currentTimeMillis());
                 link.write(wire);
@@ -120,9 +142,9 @@ final class Bridge implements PatternEncoder.Sink {
                 bytes += wire.length;
                 if (now() - lastStats >= 2) {
                     double dt = now() - lastStats;
-                    ui.stats(String.format("Sent %.1f fps | %.1f Mbps on USB | largest frame %d KB | keyframes %d | "
+                    ui.stats(String.format("Sent %.1f fps | %.1f Mbps on USB | largest frame %d KB (keyframe %d KB) | keyframes %d | "
                                     + "dropped %d | USB behind %d | slowest USB write %.1f ms",
-                            (sent - lastSent) / dt, bytes * 8 / dt / 1e6, guard.largest / 1000, keyframes, guard.dropped, behindCount, sendMsMax));
+                            (sent - lastSent) / dt, bytes * 8 / dt / 1e6, guard.largest / 1000, largestKey / 1000, keyframes, guard.dropped, behindCount, sendMsMax));
                     lastStats = now();
                     lastSent = sent;
                     bytes = 0;

@@ -29,7 +29,7 @@ import java.util.Locale;
 
 public class MainActivity extends Activity implements Bridge.Listener {
     private static final String ACTION_PERMISSION = "com.devilcg.goggles2bridge.USB_PERMISSION";
-    private static final int FPS = 60, BITRATE = 8_000_000;
+    private static final int FPS = 60;
 
     private UsbManager usb;
     private TextView log, stats, clock;
@@ -148,7 +148,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         try {
             GogglesLink link = new GogglesLink(usb, d);
             say("Opened " + d.getDeviceName() + " (interface 4).");
-            bridge = new Bridge(link, FPS, BITRATE, this);
+            bridge = new Bridge(link, FPS, this);
             bridge.start();
             startButton.setText("Stop");
         } catch (Exception e) {
