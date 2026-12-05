@@ -17,8 +17,22 @@ import java.util.concurrent.TimeUnit;
 final class Bridge implements VideoEncoder.Sink {
     interface Listener {
         void status(String line);          // a line for the log
-        void stats(String line);           // the live status line
+        void connected(String goggles);    // simulator mode on: the goggles' model and build
+        void metrics(Metrics m);           // every 2 s while sending
         void stopped(String why);
+    }
+
+    /** Numbers for the screen, every 2 s. */
+    static final class Metrics {
+        final int step, steps, width, height;
+        final double fps, mbps, slowestWriteMs;
+        final long largestKeyKb, largestPKb, keyframes, dropped, behind;
+        Metrics(int step, int steps, int width, int height, double fps, double mbps, long largestKeyKb, long largestPKb,
+                long keyframes, long dropped, long behind, double slowestWriteMs) {
+            this.step = step; this.steps = steps; this.width = width; this.height = height;
+            this.fps = fps; this.mbps = mbps; this.largestKeyKb = largestKeyKb; this.largestPKb = largestPKb;
+            this.keyframes = keyframes; this.dropped = dropped; this.behind = behind; this.slowestWriteMs = slowestWriteMs;
+        }
     }
 
     private final GogglesLink link;
@@ -111,6 +125,7 @@ final class Bridge implements VideoEncoder.Sink {
                 for (Duml.Packet p : session.poll(now())) send(p);
                 if (session.state() == ControlSession.State.READY && encoder == null) {
                     ui.status("Goggles answered: " + session.model() + " (" + session.identity() + "). Virtual Flight mode on.");
+                    ui.connected(String.valueOf(session.model()));
                     startEncoder();
                 }
                 Exception err = encoderError;
@@ -173,9 +188,8 @@ final class Bridge implements VideoEncoder.Sink {
                 bytes += wire.length;
                 if (now() - lastStats >= 2) {
                     double dt = now() - lastStats;
-                    ui.stats(String.format("Step %d | sent %.1f fps | %.1f Mbps on USB | largest keyframe %d KB, P-frame %d KB | keyframes %d | "
-                                    + "dropped %d | USB behind %d | slowest USB write %.1f ms",
-                            step + 1, (sent - lastSent) / dt, bytes * 8 / dt / 1e6, largestKey / 1000, largestP / 1000, keyframes,
+                    ui.metrics(new Metrics(step + 1, LADDER.length, width, height, (sent - lastSent) / dt,
+                            bytes * 8 / dt / 1e6, largestKey / 1000, largestP / 1000, keyframes,
                             guard.dropped, behindCount, sendMsMax));
                     lastStats = now();
                     lastSent = sent;
