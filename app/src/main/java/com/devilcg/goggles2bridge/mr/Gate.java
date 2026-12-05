@@ -1,47 +1,93 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// One virtual gate: a square frame standing on the floor (or raised by z0), facing +y turned by yaw.
+// One virtual gate of a course. Types (the AERORUSH gate kit): ring (pole ring), small (checker ring), cube,
+// double (hexagon with a square on top: take the top), flag (fly around it), hex / square (LED gates), and frame
+// (mr_gates.py's square frame). Each type has an opening; a pass is the camera crossing the gate plane inside it.
 package com.devilcg.goggles2bridge.mr;
 
 public final class Gate {
-    final double[] c, u, n;
-    final double w, h, t;
+    public final String type;
+    final double[] base, u, n;     // base: on the floor under the gate centre
+    final double zc, size, w, h;   // centre height, main size (m); w, h for frame / square
+    final double hexR, zcTop;      // double: hexagon radius, centre height of the top square
+    final boolean anyFrame;        // double: the hexagon counts too
     boolean passed;
     private Double lastSide;
 
     Gate(Course.GateSpec s, double scale) {
-        c = new double[]{s.x * scale, s.y * scale, s.z0 * scale};
+        type = s.type;
+        base = new double[]{s.x * scale, s.y * scale, 0};
         u = V.rotZ(s.yaw, new double[]{1, 0, 0});
         n = V.rotZ(s.yaw, new double[]{0, 1, 0});
-        w = s.w * scale;
-        h = s.h * scale;
-        t = s.t * scale;
+        double defSize, defZc;
+        switch (type) {
+            case "ring": defSize = 0.54; defZc = 0.62; break;
+            case "small": defSize = 0.38; defZc = 0.23; break;
+            case "cube": defSize = 0.52; defZc = 0.42; break;
+            case "double": defSize = 0.46; defZc = 0.27; break;
+            case "flag": defSize = 1.0; defZc = 0.95; break;
+            case "hex": defSize = 0.60; defZc = 0.33; break;
+            case "square": defSize = 0.50; defZc = 0.36; break;
+            default: defSize = s.w; defZc = s.z0 + s.h / 2; break;       // frame
+        }
+        size = (Double.isNaN(s.size) ? defSize : s.size) * scale;
+        zc = (Double.isNaN(s.zc) ? defZc : s.zc) * scale;
+        if ("frame".equals(type)) { w = s.w * scale; h = s.h * scale; }
+        else { w = size; h = size; }
+        hexR = 0.26 * scale * (size / (0.46 * scale));
+        zcTop = zc + hexR * 0.87 + size / 2 + 0.03 * scale;
+        anyFrame = "any".equals(s.take);
     }
 
     public boolean passed() { return passed; }
-    public double[] centre() { return c; }
 
-    double[] corner(double s, double z) { return V.add(V.add(c, V.mul(u, s)), new double[]{0, 0, z}); }
-
-    /** Four quads making the frame: two posts, top bar, bottom bar (world points). */
-    double[][][] bars() {
-        double w2 = w / 2;
-        return new double[][][]{
-                {corner(-w2 - t, 0), corner(-w2, 0), corner(-w2, h + t), corner(-w2 - t, h + t)},
-                {corner(w2, 0), corner(w2 + t, 0), corner(w2 + t, h + t), corner(w2, h + t)},
-                {corner(-w2, h), corner(w2, h), corner(w2, h + t), corner(-w2, h + t)},
-                {corner(-w2, 0), corner(w2, 0), corner(w2, t), corner(-w2, t)}};
+    /** The middle of the opening (the top square for a double, the pole top for a flag). */
+    public double[] centre() {
+        if ("double".equals(type)) return new double[]{base[0], base[1], zcTop};
+        if ("flag".equals(type)) return V.add(base, V.add(V.mul(u, size / 2), new double[]{0, 0, 0.5}));
+        return new double[]{base[0], base[1], zc};
     }
+
+    /** Highest point, for labels above the gate. */
+    public double top() {
+        switch (type) {
+            case "ring": return zc + size / 2 + 0.12;
+            case "double": return zcTop + size / 2 + 0.05;
+            case "flag": return zc + 0.08;
+            case "hex": return zc + size / 2 * 0.87 + 0.05;
+            case "cube": return zc + size / 2 + 0.2;
+            default: return zc + h / 2 + 0.05;
+        }
+    }
+
+    /** Is (s across, z height) inside the opening? s from the gate centre line, z from the floor. */
+    boolean inOpening(double s, double z) {
+        switch (type) {
+            case "ring": return circle(s, z - zc, size / 2 - 0.06);
+            case "small": return circle(s, z - zc, size / 2 - 0.03);
+            case "hex": return circle(s, z - zc, size / 2 * 0.86);
+            case "cube": return Math.abs(s) < size / 2 - 0.055 && Math.abs(z - zc) < size / 2 - 0.055;
+            case "double":
+                if (Math.abs(s) < size / 2 - 0.03 && Math.abs(z - zcTop) < size / 2 - 0.03) return true;
+                return anyFrame && circle(s, z - zc, hexR * 0.86);
+            case "flag": return s > 0.05 && s < size && z > 0 && z < 1.6;
+            default: return Math.abs(s) < w / 2 && Math.abs(z - zc) < h / 2;
+        }
+    }
+
+    private static boolean circle(double s, double dz, double r) { return s * s + dz * dz < r * r; }
 
     /** True once, when the camera crosses the gate plane inside the opening (either direction). */
     boolean checkPass(double[] cam) {
-        double[] d = V.sub(cam, c);
+        double[] d = V.sub(cam, base);
         double side = V.dot(d, n);
         boolean crossed = lastSide != null && (lastSide < 0) != (side < 0);
         lastSide = side;
-        if (crossed && Math.abs(V.dot(d, u)) < w / 2 && d[2] > 0 && d[2] < h) {
+        if (crossed && inOpening(V.dot(d, u), cam[2])) {
             passed = true;
             return true;
         }
         return false;
     }
+
+    void resetCrossing() { lastSide = null; }
 }

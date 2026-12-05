@@ -22,17 +22,29 @@ public final class Course {
         }
     }
 
-    /** One gate as the course file has it. */
+    /** One gate as the course file has it. {@code type}: ring (pole ring), small (checker ring), cube, double
+     *  (hexagon with a square on top), flag (fly around it), hex / square (LED gates), frame (the old square frame:
+     *  z0, w, h). {@code zc}, {@code size}: NaN = the type's default. */
     public static final class GateSpec {
-        public final double x, y, z0, yaw, w, h, t;
+        public final String type, take;
+        public final double x, y, z0, yaw, w, h, t, zc, size;
 
-        public GateSpec(double x, double y, double z0, double yaw, double w, double h, double t) {
-            this.x = x; this.y = y; this.z0 = z0; this.yaw = yaw; this.w = w; this.h = h; this.t = t;
+        public GateSpec(String type, double x, double y, double yaw, double zc, double size, double z0, double w, double h,
+                        String take) {
+            this.type = type == null ? "frame" : type;
+            this.x = x; this.y = y; this.yaw = yaw; this.zc = zc; this.size = size;
+            this.z0 = z0; this.w = w; this.h = h; this.t = w * 0.15;
+            this.take = take == null ? "top" : take;
         }
 
-        /** {@code t} <= 0: frame thickness 15 % of the width, like mr_gates.py. */
+        /** A typed gate with its default height and size. */
+        public GateSpec(String type, double x, double y, double yaw) {
+            this(type, x, y, yaw, Double.NaN, Double.NaN, 0, 0.5, 0.5, null);
+        }
+
+        /** The old square frame (mr_gates.py): bottom at z0, w wide, h high. */
         public GateSpec(double x, double y, double z0, double yaw, double w, double h) {
-            this(x, y, z0, yaw, w, h, w * 0.15);
+            this("frame", x, y, yaw, Double.NaN, Double.NaN, z0, w, h, null);
         }
     }
 
@@ -41,9 +53,15 @@ public final class Course {
     final Map<Integer, double[][]> markers = new LinkedHashMap<>();   // id -> world corners TL, TR, BR, BL
     final List<Marker> markerList;
     final List<GateSpec> gateSpecs;
+    final List<double[]> line;          // racing line waypoints (x, y, z), may be empty
     List<Gate> gates;
 
     public Course(String name, String title, String level, String note, List<Marker> markers, List<GateSpec> gates, double scale) {
+        this(name, title, level, note, markers, gates, null, scale);
+    }
+
+    public Course(String name, String title, String level, String note, List<Marker> markers, List<GateSpec> gates,
+                  List<double[]> line, double scale) {
         this.name = name;
         this.title = title == null ? name : title;
         this.level = level == null ? "" : level;
@@ -51,12 +69,17 @@ public final class Course {
         this.scale = scale;
         this.markerList = Collections.unmodifiableList(new ArrayList<>(markers));
         this.gateSpecs = Collections.unmodifiableList(new ArrayList<>(gates));
+        List<double[]> l = new ArrayList<>();
+        if (line != null) for (double[] p : line) l.add(V.mul(p, scale));
+        this.line = Collections.unmodifiableList(l);
         for (Marker m : markers) this.markers.put(m.id, corners(m, scale));
         restart();
     }
 
     public List<Marker> markerList() { return markerList; }
     public List<Gate> gates() { return gates; }
+    /** Racing line waypoints from the course file (scaled), or empty. */
+    public List<double[]> line() { return line; }
     public double[][] markerCorners(int id) { return markers.get(id); }
     public boolean hasMarker(int id) { return markers.containsKey(id); }
 
