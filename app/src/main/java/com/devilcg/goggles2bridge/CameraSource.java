@@ -92,7 +92,7 @@ final class CameraSource implements VideoEncoder.Source {
                                     }
                                 }
                                 @Override public void onConfigureFailed(CameraCaptureSession s) {
-                                    if (!stopped) errors.onError(new IllegalStateException("The camera session could not be set up."));
+                                    if (!stopped) errors.onError(new VideoEncoder.SourceLost("The camera session could not be set up."));
                                 }
                             });
                     d.createCaptureSession(sc);
@@ -102,11 +102,12 @@ final class CameraSource implements VideoEncoder.Source {
             }
             @Override public void onDisconnected(CameraDevice d) {
                 d.close();
-                if (!stopped) errors.onError(new IllegalStateException("Camera disconnected (another app took it?)."));
+                if (!stopped) errors.onError(new VideoEncoder.SourceLost("Camera disconnected (another app took it?)."));
             }
             @Override public void onError(CameraDevice d, int error) {
                 d.close();
-                if (!stopped) errors.onError(new IllegalStateException("Camera error " + error + "."));
+                if (!stopped) errors.onError(new VideoEncoder.SourceLost(error == ERROR_CAMERA_DISABLED
+                        ? "Camera paused by Android (app not in front, or folded/unfolded)." : "Camera error " + error + "."));
             }
         }, h);
     }

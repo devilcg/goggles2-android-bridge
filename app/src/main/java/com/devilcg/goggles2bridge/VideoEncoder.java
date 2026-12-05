@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The phone's hardware H.264 encoder (MediaCodec) at 1920x1080 with a picture source drawing into its input surface:
+// The phone's hardware H.264 encoder (MediaCodec) at 1920x1080 or 1280x720 with a picture source drawing into its input surface:
 // the test picture (PatternSource) or a camera (CameraSource). Baseline profile (no B-frames), keyframe every
 // second, CBR, a QP floor on every frame so each frame stays under the goggles' 56 KB cap.
 package com.devilcg.goggles2bridge;
@@ -13,7 +13,13 @@ import android.view.Surface;
 import java.nio.ByteBuffer;
 
 final class VideoEncoder {
-    static final int WIDTH = 1920, HEIGHT = 1080;
+    /** The picture source stopped but may come back (camera taken by another app, app in the background). */
+    static final class SourceLost extends Exception {
+        private static final long serialVersionUID = 1L;
+        SourceLost(String m) { super(m); }
+    }
+
+    final int width, height;
 
     interface Sink {
         /** One encoded access unit (Annex-B). Called on the encoder's output thread. */
@@ -44,7 +50,9 @@ final class VideoEncoder {
 
     /** {@code qpMin} > 0 raises the lowest quantizer of keyframes and of the frames in between (Android 12+):
      *  smaller, softer frames. Only a floor: rate control still lowers quality further when it has to. */
-    VideoEncoder(int fps, int bitrateBps, int qpMin, Source source, Sink sink) {
+    VideoEncoder(int width, int height, int fps, int bitrateBps, int qpMin, Source source, Sink sink) {
+        this.width = width;
+        this.height = height;
         this.fps = fps;
         this.bitrate = bitrateBps;
         this.qpMin = qpMin;
@@ -59,7 +67,7 @@ final class VideoEncoder {
     void start() throws Exception {
         int fps = source.frameRate(this.fps);   // tell the encoder the real rate: its per-frame budget depends on it
         actualFps = fps;
-        MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, WIDTH, HEIGHT);
+        MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
@@ -84,7 +92,7 @@ final class VideoEncoder {
             codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
         } catch (RuntimeException e) {
             // some encoders refuse an optional key: retry with the plain set
-            f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, WIDTH, HEIGHT);
+            f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
             f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
             f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
             f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
@@ -98,7 +106,7 @@ final class VideoEncoder {
         running = true;
         drainer = new Thread(this::drain, "encoder-out");
         drainer.start();
-        source.start(surface, WIDTH, HEIGHT, fps, sink);
+        source.start(surface, width, height, fps, sink);
     }
 
     /** Asks the encoder for a keyframe now (after a dropped frame). */

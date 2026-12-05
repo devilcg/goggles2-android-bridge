@@ -35,7 +35,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     private UsbManager usb;
     private TextView log, stats, clock;
-    private Button startButton, sourceButton;
+    private Button startButton, sourceButton, sizeButton;
+    private boolean hd720;          // 1280x720: fewer pixels, so fewer blocks on fast motion at the same frame size
     private static final String[] SOURCES = {"Test picture", "Back camera", "Front camera"};
     private int source;
     private Bridge bridge;
@@ -85,6 +86,13 @@ public class MainActivity extends Activity implements Bridge.Listener {
             showSource();
         });
         root.addView(sourceButton);
+        sizeButton = new Button(this);
+        sizeButton.setOnClickListener(v -> {
+            if (bridge != null) return;
+            hd720 = !hd720;
+            showSource();
+        });
+        root.addView(sizeButton);
         startButton = new Button(this);
         startButton.setText(START);
         startButton.setOnClickListener(v -> toggle());
@@ -119,7 +127,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     private static final String START = "Connect goggles and send";
 
-    private void showSource() { sourceButton.setText("Picture: " + SOURCES[source] + "  (tap to change)"); }
+    private void showSource() {
+        sourceButton.setText("Picture: " + SOURCES[source] + "  (tap to change)");
+        sizeButton.setText("Size: " + (hd720 ? "1280x720" : "1920x1080") + "  (tap to change)");
+    }
 
     private VideoEncoder.Source newSource() {
         return source == 0 ? new PatternSource() : new CameraSource(this, source == 2);
@@ -178,7 +189,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
             GogglesLink link = new GogglesLink(usb, d);
             say("Opened " + d.getDeviceName() + " (interface 4).");
             // Fold4 cameras at 1080p: P-frames of 59-72 KB at 6-5 Mbps, settled at 2.5 Mbps / QP 46
-            bridge = new Bridge(link, FPS, source == 0 ? 0 : 3, this::newSource, this);
+            bridge = new Bridge(link, hd720 ? 1280 : 1920, hd720 ? 720 : 1080, FPS,
+                    source == 0 || hd720 ? 0 : 3, this::newSource, this);
             bridge.start();
             startButton.setText("Stop");
         } catch (Exception e) {
