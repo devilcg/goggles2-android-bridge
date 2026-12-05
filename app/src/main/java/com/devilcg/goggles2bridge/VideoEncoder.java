@@ -1,23 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A 1920x1080 H.264 test picture from the phone's hardware encoder (MediaCodec), drawn on its input surface:
-// a moving bar, a frame counter and a millisecond clock (photograph the phone and the goggles together to read
-// the delay). Baseline profile (no B-frames), keyframe every second, CBR.
+// The phone's hardware H.264 encoder (MediaCodec) at 1920x1080 with a picture source drawing into its input surface:
+// the test picture (PatternSource) or a camera (CameraSource). Baseline profile (no B-frames), keyframe every
+// second, CBR, a QP floor on every frame so each frame stays under the goggles' 56 KB cap.
 package com.devilcg.goggles2bridge;
 
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaFormat;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.Surface;
-import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.util.Locale;
 
-final class PatternEncoder {
+final class VideoEncoder {
     static final int WIDTH = 1920, HEIGHT = 1080;
 
     interface Sink {
@@ -27,26 +22,37 @@ final class PatternEncoder {
         void onError(Exception e);
     }
 
+    /** Draws or streams pictures into the encoder's input surface. */
+    interface Source {
+        void start(Surface target, int width, int height, int fps, Sink errors) throws Exception;
+        void stop();
+        /** One line for the log, valid after start(). */
+        String describe();
+    }
+
     private final int fps, bitrate, qpMin;
     private final Sink sink;
+    private final Source source;
     private MediaCodec codec;
     private Surface surface;
-    private Thread drawer, drainer;
+    private Thread drainer;
     private volatile boolean running;
     private volatile String encoderName = "?";
 
     /** {@code qpMin} > 0 raises the lowest quantizer of keyframes and of the frames in between (Android 12+):
      *  smaller, softer frames. Only a floor: rate control still lowers quality further when it has to. */
-    PatternEncoder(int fps, int bitrateBps, int qpMin, Sink sink) {
+    VideoEncoder(int fps, int bitrateBps, int qpMin, Source source, Sink sink) {
         this.fps = fps;
         this.bitrate = bitrateBps;
         this.qpMin = qpMin;
         this.sink = sink;
+        this.source = source;
     }
 
     String encoderName() { return encoderName; }
+    String sourceName() { return source.describe(); }
 
-    void start() throws IOException {
+    void start() throws Exception {
         MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, WIDTH, HEIGHT);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
@@ -85,9 +91,8 @@ final class PatternEncoder {
         codec.start();
         running = true;
         drainer = new Thread(this::drain, "encoder-out");
-        drawer = new Thread(this::draw, "pattern");
         drainer.start();
-        drawer.start();
+        source.start(surface, WIDTH, HEIGHT, fps, sink);
     }
 
     /** Asks the encoder for a keyframe now (after a dropped frame). */
@@ -97,33 +102,6 @@ final class PatternEncoder {
         Bundle b = new Bundle();
         b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
         try { c.setParameters(b); } catch (IllegalStateException ignored) { }
-    }
-
-    private void draw() {
-        Paint bg = new Paint(), bar = new Paint(), text = new Paint(Paint.ANTI_ALIAS_FLAG), small = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setColor(Color.rgb(12, 16, 40));
-        bar.setColor(Color.rgb(255, 60, 170));
-        text.setColor(Color.WHITE);
-        text.setTextSize(150);
-        text.setTextAlign(Paint.Align.CENTER);
-        small.setColor(Color.rgb(255, 220, 80));
-        small.setTextSize(56);
-        small.setTextAlign(Paint.Align.CENTER);
-        long clock0 = MainActivity.CLOCK_START, start = SystemClock.elapsedRealtime(), n = 0, period = 1000 / fps;
-        while (running) {
-            long t = SystemClock.elapsedRealtime();
-            Canvas c;
-            try { c = surface.lockHardwareCanvas(); } catch (RuntimeException e) { break; }
-            c.drawRect(0, 0, WIDTH, HEIGHT, bg);
-            float x = (n * 16) % WIDTH;
-            c.drawRect(x, 0, x + 60, HEIGHT, bar);
-            c.drawText(String.format(Locale.US, "%d.%03d s", (t - clock0) / 1000, (t - clock0) % 1000), WIDTH / 2f, HEIGHT / 2f, text);
-            c.drawText("frame " + n + "   goggles2-android-bridge test picture", WIDTH / 2f, HEIGHT / 2f + 120, small);
-            try { surface.unlockCanvasAndPost(c); } catch (RuntimeException e) { break; }
-            n++;
-            long sleep = start + n * period - SystemClock.elapsedRealtime();
-            if (sleep > 0) SystemClock.sleep(sleep);
-        }
     }
 
     private void drain() {
@@ -149,7 +127,7 @@ final class PatternEncoder {
 
     void stop() {
         running = false;
-        try { if (drawer != null) drawer.join(500); } catch (InterruptedException ignored) { }
+        source.stop();                      // stop feeding the surface before the encoder goes away
         try { if (drainer != null) drainer.join(500); } catch (InterruptedException ignored) { }
         if (codec != null) {
             try { codec.stop(); } catch (RuntimeException ignored) { }

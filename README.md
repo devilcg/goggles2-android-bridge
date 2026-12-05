@@ -21,7 +21,7 @@ Open source (GPL-3.0-or-later). **Anyone is welcome to develop it**: issues and 
 | Phase | What | State |
 |---|---|---|
 | 1 | Goggles on USB, Virtual Flight handshake, **test picture** (1920x1080, 60 fps, moving bar + ms clock) | **picture shows in the goggles** (Galaxy Z Fold4, Android 16, USB-C hub, Goggles 2 ZV900 build Dec 24 2024); 61 fps sent; with the QP floor on every frame it ran **over 60 s without a stop** |
-| 2 | Phone camera into the goggles; measure delay | next |
+| 2 | Phone camera into the goggles (back or front, Camera2 straight into the encoder); measure delay | code written, waiting for a live test |
 | 3 | Analog 5.8 GHz UVC receiver (MJPEG) into the goggles | after a receiver arrives |
 
 The protocol core (packets, checksums, video packets, session, 56 KB frame guard) is plain Java and is checked
@@ -58,6 +58,16 @@ echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties     # your SDK folde
 4. The status line shows frames per second, largest frame, keyframes and dropped frames.
 5. Delay: the app shows a millisecond clock and the test picture draws the same clock. Photograph the phone screen and
    the goggles' view in one shot (e.g. a second phone at the eyepiece): the difference is the delay.
+
+## Use (phase 2: camera)
+
+1. Tap **Picture: …** until it says *Back camera* (or *Front camera*), then press **Connect goggles and send** and
+   allow camera access. The log shows the camera and the frame rate it gave (e.g. `back camera 0, 60-60 fps`).
+2. Delay: point the camera at a clock that shows milliseconds (e.g. a stopwatch page on a computer screen, or the
+   app's own clock in a mirror) and photograph that clock and the goggles' view in one shot. The difference between
+   the two readings is the delay from light to goggles.
+3. A camera picture has more detail than the test picture, so the app may step down to a lower bitrate; the
+   status line shows the step.
 
 ## How it works
 

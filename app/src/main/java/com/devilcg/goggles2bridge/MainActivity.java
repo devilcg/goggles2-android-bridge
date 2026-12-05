@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Phase 1: find DJI Goggles 2 / Integra on USB (through a hub's USB-A port), ask for permission, run the
-// Virtual Flight handshake and send a test picture. Refuses more than one DJI 2ca3:0020 device (Goggles 3
+// Find DJI Goggles 2 / Integra on USB (through a hub's USB-A port), ask for permission, run the Virtual Flight
+// handshake and send a picture: the test picture (phase 1) or a phone camera (phase 2). Refuses more than one DJI 2ca3:0020 device (Goggles 3
 // shares the id). Shows a millisecond clock too: photograph the phone and the goggles' view together.
 package com.devilcg.goggles2bridge;
 
 import android.app.Activity;
+import android.Manifest;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.hardware.usb.UsbDevice;
@@ -33,7 +35,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     private UsbManager usb;
     private TextView log, stats, clock;
-    private Button startButton;
+    private Button startButton, sourceButton;
+    private static final String[] SOURCES = {"Test picture", "Back camera", "Front camera"};
+    private int source;
     private Bridge bridge;
     /** One clock for the phone screen and the test picture: photograph both to read the delay. */
     static final long CLOCK_START = SystemClock.elapsedRealtime();
@@ -68,14 +72,21 @@ public class MainActivity extends Activity implements Bridge.Listener {
         TextView title = text("Goggles 2 Android Bridge", 22, Color.WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
-        root.addView(text("Phase 1: test picture into DJI Goggles 2 / Integra (Virtual Flight). "
+        root.addView(text("Test picture (phase 1) or phone camera (phase 2) into DJI Goggles 2 / Integra (Virtual Flight). "
                 + "Phone → USB-C hub → USB-A to USB-C cable → goggles.", 14, Color.LTGRAY));
         clock = text("", 44, Color.rgb(255, 220, 80));
         clock.setTypeface(Typeface.MONOSPACE);
         clock.setGravity(Gravity.CENTER);
         root.addView(clock);
+        sourceButton = new Button(this);
+        sourceButton.setOnClickListener(v -> {
+            if (bridge != null) return;                 // pick before starting
+            source = (source + 1) % SOURCES.length;
+            showSource();
+        });
+        root.addView(sourceButton);
         startButton = new Button(this);
-        startButton.setText("Connect goggles and send test picture");
+        startButton.setText(START);
         startButton.setOnClickListener(v -> toggle());
         root.addView(startButton);
         stats = text("", 14, Color.rgb(120, 255, 170));
@@ -101,8 +112,22 @@ public class MainActivity extends Activity implements Bridge.Listener {
                 Choreographer.getInstance().postFrameCallback(this);
             }
         });
+        showSource();
         say("Ready. Goggles on, data cable into a USB-A port of the hub, then press the button.");
         if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(getIntent().getAction())) say("Goggles attached.");
+    }
+
+    private static final String START = "Connect goggles and send";
+
+    private void showSource() { sourceButton.setText("Picture: " + SOURCES[source] + "  (tap to change)"); }
+
+    private VideoEncoder.Source newSource() {
+        return source == 0 ? new PatternSource() : new CameraSource(this, source == 2);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) toggle();
+        else say("Camera permission was not given.");
     }
 
     private TextView text(String s, int sp, int color) {
@@ -117,6 +142,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private void toggle() {
         if (bridge != null) {
             bridge.stop();
+            return;
+        }
+        if (source != 0 && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, 1);
             return;
         }
         List<UsbDevice> found = GogglesLink.djiDevices(usb);
@@ -148,7 +177,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         try {
             GogglesLink link = new GogglesLink(usb, d);
             say("Opened " + d.getDeviceName() + " (interface 4).");
-            bridge = new Bridge(link, FPS, this);
+            bridge = new Bridge(link, FPS, this::newSource, this);
             bridge.start();
             startButton.setText("Stop");
         } catch (Exception e) {
@@ -170,7 +199,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         say(why);
         runOnUiThread(() -> {
             bridge = null;
-            startButton.setText("Connect goggles and send test picture");
+            startButton.setText(START);
         });
     }
 

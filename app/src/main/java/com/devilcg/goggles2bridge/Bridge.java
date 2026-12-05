@@ -14,7 +14,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 
-final class Bridge implements PatternEncoder.Sink {
+final class Bridge implements VideoEncoder.Sink {
     interface Listener {
         void status(String line);          // a line for the log
         void stats(String line);           // the live status line
@@ -38,10 +38,13 @@ final class Bridge implements PatternEncoder.Sink {
     private volatile boolean behind;        // frames were lost to a full queue: wait for a keyframe
     private long behindCount;
     private Thread loop, reader;
-    private volatile PatternEncoder encoder;
+    private volatile VideoEncoder encoder;
+    private final java.util.function.Supplier<VideoEncoder.Source> sources;
 
-    Bridge(GogglesLink link, int fps, Listener ui) {
+    /** {@code sources} makes a fresh picture source each time the encoder (re)starts. */
+    Bridge(GogglesLink link, int fps, java.util.function.Supplier<VideoEncoder.Source> sources, Listener ui) {
         this.link = link;
+        this.sources = sources;
         this.fps = fps;
         this.ui = ui;
     }
@@ -51,10 +54,10 @@ final class Bridge implements PatternEncoder.Sink {
         config = null;
         frames.clear();
         behind = false;
-        encoder = new PatternEncoder(fps, bitrate, qp, this);
+        encoder = new VideoEncoder(fps, bitrate, qp, sources.get(), this);
         encoder.start();
-        ui.status(String.format("Encoder step %d/%d, %s: %dx%d, %d fps, %.1f Mbps, QP >= %d, keyframe every 1 s, cap %d bytes a frame.",
-                step + 1, LADDER.length, encoder.encoderName(), PatternEncoder.WIDTH, PatternEncoder.HEIGHT, fps, bitrate / 1e6, qp,
+        ui.status(String.format("Encoder step %d/%d, %s, %s: %dx%d, %d fps, %.1f Mbps, QP >= %d, keyframe every 1 s, cap %d bytes a frame.",
+                step + 1, LADDER.length, encoder.sourceName(), encoder.encoderName(), VideoEncoder.WIDTH, VideoEncoder.HEIGHT, fps, bitrate / 1e6, qp,
                 FrameGuard.MAX_FRAME_BYTES));
     }
 
@@ -171,7 +174,7 @@ final class Bridge implements PatternEncoder.Sink {
         }
     }
 
-    // ---- PatternEncoder.Sink (encoder output thread) ----
+    // ---- VideoEncoder.Sink (encoder output thread) ----
 
     @Override public void onConfig(byte[] spsPps) { config = spsPps; }
 
@@ -180,7 +183,7 @@ final class Bridge implements PatternEncoder.Sink {
             frames.clear();
             behind = true;
             behindCount++;
-            PatternEncoder e = encoder;
+            VideoEncoder e = encoder;
             if (e != null) e.requestKeyframe();
             if (AnnexB.isIdr(au)) frames.offer(au);
         }
