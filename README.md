@@ -20,7 +20,7 @@ Open source (GPL-3.0-or-later). **Anyone is welcome to develop it**: issues and 
 
 | Phase | What | State |
 |---|---|---|
-| 1 | Goggles on USB, Virtual Flight handshake, **test picture** (1920x1080, 60 fps, moving bar + ms clock) | **picture shows in the goggles** (Galaxy Z Fold4, Android 16, USB-C hub, Goggles 2 ZV900 build Dec 24 2024); 61 fps sent; stops after ~10 s on frames over 56 KB, being tuned |
+| 1 | Goggles on USB, Virtual Flight handshake, **test picture** (1920x1080, 60 fps, moving bar + ms clock) | **picture shows in the goggles** (Galaxy Z Fold4, Android 16, USB-C hub, Goggles 2 ZV900 build Dec 24 2024); 61 fps sent; with the QP floor on every frame it ran **over 60 s without a stop** |
 | 2 | Phone camera into the goggles; measure delay | next |
 | 3 | Analog 5.8 GHz UVC receiver (MJPEG) into the goggles | after a receiver arrives |
 
