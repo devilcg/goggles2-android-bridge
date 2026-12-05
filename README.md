@@ -37,6 +37,7 @@ The encoder steps down (bitrate and QP floor) until every frame fits the goggles
 ## Quick start
 
 1. **Download the APK** from [Releases](https://github.com/devilcg/goggles2-android-bridge/releases/latest)
+   (from v0.6.1 releases share one signing key, so a new version installs over the old one; uninstall an older version once)
    (`goggles2-bridge-*.apk`), open it on the phone and allow "install unknown apps". Android 11 or newer.
 2. **Connect**:
    ```
