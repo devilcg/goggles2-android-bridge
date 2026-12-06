@@ -16,16 +16,48 @@ import org.json.JSONObject;
 public final class CourseLoader {
     private CourseLoader() { }
 
-    /** Names in the order of courses/index.json (desk, wall, room, big). */
+    /** The pilot's own courses (made in the editor): files/courses/my_*.json, newest first. Then the built-in ones in
+     *  the order of courses/index.json. */
     public static List<String> names(Context c) throws IOException, JSONException {
+        List<String> out = new ArrayList<>(mine(c));
         JSONArray a = new JSONArray(read(c, "courses/index.json"));
-        List<String> out = new ArrayList<>();
         for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
         return out;
     }
 
+    public static List<String> mine(Context c) {
+        List<String> out = new ArrayList<>();
+        java.io.File[] f = dir(c).listFiles((d, n) -> n.startsWith("my_") && n.endsWith(".json"));
+        if (f == null) return out;
+        java.util.Arrays.sort(f, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+        for (java.io.File x : f) out.add(x.getName().substring(0, x.getName().length() - 5));
+        return out;
+    }
+
+    public static boolean isMine(String name) { return name != null && name.startsWith("my_"); }
+
+    static java.io.File dir(Context c) {
+        java.io.File d = new java.io.File(c.getFilesDir(), "courses");
+        if (!d.isDirectory()) d.mkdirs();
+        return d;
+    }
+
     public static Course load(Context c, String name) throws IOException, JSONException {
+        if (isMine(name)) {
+            byte[] b = java.nio.file.Files.readAllBytes(new java.io.File(dir(c), name + ".json").toPath());
+            return parse(name, new String(b, StandardCharsets.UTF_8));
+        }
         return parse(name, read(c, "courses/" + name + ".json"));
+    }
+
+    public static void save(Context c, String name, String json) throws IOException {
+        java.io.File tmp = new java.io.File(dir(c), name + ".json.tmp"), f = new java.io.File(dir(c), name + ".json");
+        java.nio.file.Files.write(tmp.toPath(), json.getBytes(StandardCharsets.UTF_8));
+        if (!tmp.renameTo(f)) throw new IOException("could not save " + f);
+    }
+
+    public static boolean delete(Context c, String name) {
+        return isMine(name) && new java.io.File(dir(c), name + ".json").delete();
     }
 
     public static Course parse(String name, String json) throws JSONException {

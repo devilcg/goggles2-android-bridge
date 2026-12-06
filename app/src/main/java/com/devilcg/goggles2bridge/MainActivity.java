@@ -36,10 +36,12 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import com.devilcg.goggles2bridge.mr.Course;
+import com.devilcg.goggles2bridge.mr.CourseDraft;
 import com.devilcg.goggles2bridge.mr.CourseLoader;
 import com.devilcg.goggles2bridge.mr.MarkerMap;
 import com.devilcg.goggles2bridge.mr.MrSession;
@@ -637,20 +639,22 @@ public class MainActivity extends Activity implements Bridge.Listener {
         try {
             names = CourseLoader.names(this);
             labels.add("Off");
-            for (String n : names) labels.add(courseLine(CourseLoader.load(this, n)));
-            if (mrCourse != null) labels.add("Leaderboard: " + mrCourse);
+            for (String n : names) labels.add((CourseLoader.isMine(n) ? "★ " : "") + courseLine(CourseLoader.load(this, n)));
         } catch (Exception e) {
             say("Could not read the courses: " + e.getMessage());
             return;
         }
+        labels.add("＋ New course (editor)");
+        if (mrCourse != null) labels.add("✎ Edit " + mrCourse + (CourseLoader.isMine(mrCourse) ? "" : " (as a copy)"));
+        if (mrCourse != null) labels.add("Leaderboard: " + mrCourse);
         final List<String> courseNames = names;
         new AlertDialog.Builder(this)
                 .setTitle("MR gates: course")
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
-                    if (which == courseNames.size() + 1) {
-                        showBoard(mrCourse, records(mrCourse));
-                        return;
-                    }
+                    int extra = which - courseNames.size() - 1;
+                    if (extra == 0) { newCourse(); return; }
+                    if (extra == 1) { editCourse(mrCourse); return; }
+                    if (extra == 2) { showBoard(mrCourse, records(mrCourse)); return; }
                     if (which == 0) {
                         mrCourse = null;
                     } else if (!MrSession.loadOpenCv()) {
@@ -664,6 +668,192 @@ public class MainActivity extends Activity implements Bridge.Listener {
                     if (mrCourse != null) pickMode();
                 })
                 .show();
+    }
+
+    // ---------------------------------------------------------------- course editor
+
+    private void newCourse() {
+        editDraft(CourseDraft.blank(null, "My course"), null);
+    }
+
+    /** Edits a course: the pilot's own in place, a built-in one as a copy. With a measured marker map the markers sit
+     *  where they were measured, so the gates can be placed around the room as it really is. */
+    private void editCourse(String name) {
+        try {
+            Course c = CourseLoader.load(this, name);
+            java.util.Map<Integer, double[][]> measured = MarkerMap.load(prefs.getString("map_" + name, null));
+            CourseDraft d = CourseDraft.of(c, measured);
+            if (!CourseLoader.isMine(name)) { d.name = null; d.title = c.title + " (my copy)"; }
+            editDraft(d, name);
+            if (!measured.isEmpty()) say("Editor: the markers are where the marker map measured them.");
+        } catch (Exception e) {
+            say("Could not open " + name + ": " + e.getMessage());
+        }
+    }
+
+    private void editDraft(CourseDraft d, String from) {
+        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setBackgroundColor(0xFF0C0E14);
+        final TextView info = new TextView(this);
+        info.setTextColor(0xFFE6E8EE);
+        info.setTextSize(13);
+        info.setPadding(dp(12), dp(8), dp(12), dp(6));
+        final com.devilcg.goggles2bridge.mr.CourseEditorView ed = new com.devilcg.goggles2bridge.mr.CourseEditorView(this, d);
+        col.addView(info);
+        col.addView(ed, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+        final Runnable[] refresh = new Runnable[1];
+        LinearLayout row1 = toolRow(col), row2 = toolRow(col);
+        final Button type = tool(row1, "Type: " + CourseDraft.TYPE_LABELS[0], v -> {
+            int i = java.util.Arrays.asList(CourseDraft.TYPES).indexOf(ed.selGate >= 0 ? d.gates.get(ed.selGate).type : ed.addType);
+            String t = CourseDraft.TYPES[(i + 1) % CourseDraft.TYPES.length];
+            ed.addType = t;
+            if (ed.selGate >= 0) d.gates.get(ed.selGate).type = t;
+            refresh[0].run();
+        });
+        final Button add = tool(row1, "＋ Gate", v -> { ed.adding = !ed.adding; refresh[0].run(); });
+        tool(row1, "＋ Marker", v -> {
+            CourseDraft.M m = d.addMarker(0, 0);
+            if (m == null) { say("All 50 marker ids are used."); return; }
+            ed.selMarker = d.markers.indexOf(m);
+            ed.selGate = -1;
+            refresh[0].run();
+        });
+        tool(row1, "↺ 15°", v -> turn(d, ed, 15, refresh[0]));
+        tool(row1, "↻ 15°", v -> turn(d, ed, -15, refresh[0]));
+        tool(row1, "Higher", v -> lift(d, ed, 0.05, refresh[0]));
+        tool(row1, "Lower", v -> lift(d, ed, -0.05, refresh[0]));
+        tool(row1, "Delete", v -> {
+            if (ed.selGate >= 0 && d.gates.size() > 1) { d.gates.remove(ed.selGate); ed.selGate = -1; }
+            else if (ed.selMarker >= 0 && d.markers.size() > 1) { d.markers.remove(ed.selMarker); ed.selMarker = -1; }
+            refresh[0].run();
+        });
+        tool(row2, "◀ Earlier", v -> reorder(d, ed, -1, refresh[0]));
+        tool(row2, "Later ▶", v -> reorder(d, ed, 1, refresh[0]));
+        tool(row2, "Face along", v -> { d.faceAlongCourse(); refresh[0].run(); });
+        tool(row2, "Fit view", v -> ed.fit());
+        tool(row2, "Save", v -> saveDraft(d, from, dlg));
+        if (CourseLoader.isMine(from)) tool(row2, "Delete course", v -> new AlertDialog.Builder(this)
+                .setTitle("Delete " + d.title + "?")
+                .setMessage("The course file, its leaderboard and its marker map are deleted. This cannot be undone.")
+                .setPositiveButton("Delete", (x, y) -> {
+                    CourseLoader.delete(this, from);
+                    prefs.edit().remove("records_" + from).remove("map_" + from).apply();
+                    if (from.equals(mrCourse)) { mrCourse = null; prefs.edit().remove("mrCourse").apply(); }
+                    dlg.dismiss();
+                    showMr();
+                    say("Course " + d.title + " deleted.");
+                })
+                .setNegativeButton("Cancel", null).show());
+        tool(row2, "Close", v -> new AlertDialog.Builder(this)
+                .setMessage("Close the editor? Changes not saved are lost.")
+                .setPositiveButton("Close", (x, y) -> dlg.dismiss())
+                .setNegativeButton("Keep editing", null).show());
+        refresh[0] = () -> {
+            ed.invalidate();
+            String t = ed.selGate >= 0 ? d.gates.get(ed.selGate).type : ed.addType;
+            type.setText("Type: " + CourseDraft.TYPE_LABELS[java.util.Arrays.asList(CourseDraft.TYPES).indexOf(t)]);
+            add.setText(ed.adding ? "＋ Gate: tap floor" : "＋ Gate");
+            StringBuilder b = new StringBuilder(d.title).append("  ·  ").append(d.gates.size()).append(" gates, ")
+                    .append(d.markers.size()).append(" markers\n");
+            if (ed.selGate >= 0) {
+                CourseDraft.G g = d.gates.get(ed.selGate);
+                b.append(String.format(Locale.US, "%s %s  x %.2f  y %.2f m  ·  facing %.0f°  ·  height %.2f m",
+                        ed.selGate == 0 ? "Start/finish" : "Gate " + ed.selGate, CourseDraft.TYPE_LABELS[java.util.Arrays.asList(
+                        CourseDraft.TYPES).indexOf(g.type)], g.x, g.y, g.yaw, g.height()));
+            } else if (ed.selMarker >= 0) {
+                CourseDraft.M m = d.markers.get(ed.selMarker);
+                b.append(String.format(Locale.US, "Marker %d (%s, %.0f cm)  x %.2f  y %.2f m  ·  turned %.0f°", m.id,
+                        m.wall ? "wall" : "floor", m.size * 100, m.x, m.y, m.yaw));
+            } else {
+                b.append("Tap a gate or marker to select, drag it to move. ＋ Gate, then tap the floor: it goes after the "
+                        + "selected gate. S = start / finish, arrows = direction of flight.");
+            }
+            for (String pr : d.problems()) b.append("\n⚠ ").append(pr);
+            info.setText(b);
+        };
+        ed.setListener(() -> refresh[0].run());
+        refresh[0].run();
+        dlg.setContentView(col);
+        dlg.show();
+    }
+
+    private LinearLayout toolRow(LinearLayout parent) {
+        android.widget.HorizontalScrollView sc = new android.widget.HorizontalScrollView(this);
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(dp(6), dp(4), dp(6), dp(4));
+        sc.addView(row);
+        parent.addView(sc);
+        return row;
+    }
+
+    private Button tool(LinearLayout row, String label, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(13);
+        b.setOnClickListener(l);
+        row.addView(b);
+        return b;
+    }
+
+    private static void turn(CourseDraft d, com.devilcg.goggles2bridge.mr.CourseEditorView ed, double deg, Runnable r) {
+        if (ed.selGate >= 0) { CourseDraft.G g = d.gates.get(ed.selGate); g.yaw = norm180(g.yaw + deg); }
+        else if (ed.selMarker >= 0) { CourseDraft.M m = d.markers.get(ed.selMarker); m.yaw = norm180(m.yaw + deg); }
+        r.run();
+    }
+
+    private static double norm180(double a) { a = ((a % 360) + 540) % 360 - 180; return a == -180 ? 180 : a; }
+
+    private static void lift(CourseDraft d, com.devilcg.goggles2bridge.mr.CourseEditorView ed, double dz, Runnable r) {
+        if (ed.selGate < 0) return;
+        CourseDraft.G g = d.gates.get(ed.selGate);
+        g.zc = Math.max(0.1, Math.min(2.5, Math.round((g.height() + dz) * 100) / 100.0));
+        r.run();
+    }
+
+    private static void reorder(CourseDraft d, com.devilcg.goggles2bridge.mr.CourseEditorView ed, int step, Runnable r) {
+        int i = ed.selGate, j = i + step;
+        if (i < 0 || j < 0 || j >= d.gates.size()) return;
+        java.util.Collections.swap(d.gates, i, j);
+        ed.selGate = j;
+        r.run();
+    }
+
+    private void saveDraft(CourseDraft d, String from, android.app.Dialog dlg) {
+        List<String> pr = d.problems();
+        if (!pr.isEmpty()) { say("Not saved: " + pr.get(0)); return; }
+        final android.widget.EditText title = new android.widget.EditText(this);
+        title.setText(d.title);
+        title.setSelectAllOnFocus(true);
+        new AlertDialog.Builder(this)
+                .setTitle("Save the course")
+                .setView(title)
+                .setPositiveButton("Save", (x, y) -> {
+                    d.title = title.getText().toString().trim().isEmpty() ? "My course" : title.getText().toString().trim();
+                    if (d.name == null || !CourseLoader.isMine(d.name)) d.name = uniqueName(CourseDraft.slug(d.title));
+                    try {
+                        CourseLoader.save(this, d.name, d.toJson());
+                        String map = from == null ? null : prefs.getString("map_" + from, null);
+                        if (map != null && !d.name.equals(from)) prefs.edit().putString("map_" + d.name, map).apply();
+                        mrCourse = d.name;
+                        prefs.edit().putString("mrCourse", mrCourse).apply();
+                        dlg.dismiss();
+                        showMr();
+                        say("Course saved: " + d.title + " (" + d.name + "). It is the MR course now.");
+                    } catch (Exception e) {
+                        say("Could not save the course: " + e.getMessage());
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private String uniqueName(String base) {
+        List<String> mine = CourseLoader.mine(this);
+        if (!mine.contains(base)) return base;
+        for (int i = 2; ; i++) if (!mine.contains(base + "_" + i)) return base + "_" + i;
     }
 
     private void pickMode() {

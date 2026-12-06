@@ -529,6 +529,46 @@ public class MrCoreTest {
         assertArrayEquals(t, f[1]);
     }
 
+    @Test public void courseDraftEditsAndWritesTheCourseFormat() {
+        CourseDraft d = CourseDraft.blank("my_test", "Test \"loop\"");
+        CourseDraft.G g1 = d.addGate("cube", 1.0, 1.8, -1);
+        assertEquals(-45, g1.yaw, 1e-9);                       // faces from the start ring toward it (rounded to 15°)
+        d.addGate("flag", 0, 2.6, -1);
+        d.addGate("hex", -1.0, 1.6, -1);
+        d.faceAlongCourse();
+        assertTrue(d.problems().isEmpty());
+        assertEquals(1, d.freeMarkerId());
+        d.addMarker(1.5, 0.5);
+        d.gates.get(2).zc = 1.1;
+        Course c = d.toCourse();
+        assertEquals(4, c.gates().size());
+        assertEquals(2, c.markerList().size());
+        assertEquals(1.1, c.gates().get(2).zc, 1e-9);
+        Track t = new Track(c);
+        assertTrue(t.pts.length > 20);
+        String j = d.toJson();
+        assertTrue(j.contains("\"title\": \"Test \\\"loop\\\"\""));
+        assertTrue(j.contains("\"type\": \"flag\", \"pos\": [0.000, 2.600]"));
+        assertTrue(j.contains("\"zc\": 1.100"));
+        d.addGate("ring", 1.1, 1.8, -1);                        // too close to the cube
+        assertEquals(1, d.problems().size());
+        assertEquals("my_room_loop_2", CourseDraft.slug("Room loop #2!"));
+        assertEquals("my_course", CourseDraft.slug("방 코스"));
+        // a course copied with its measured markers: they move, an extra one is added
+        java.util.Map<Integer, double[][]> measured = new java.util.TreeMap<>();
+        measured.put(1, Course.corners(new Course.Marker(1, 0.2, new double[]{1.7, 0.1, 0}, false, 30), 1));
+        measured.put(12, Course.corners(new Course.Marker(12, 0.2, new double[]{0.5, 2.5, 0.6}, true, 0), 1));
+        CourseDraft e = CourseDraft.of(room(), measured);
+        assertEquals(5, e.markers.size());
+        assertEquals(1.7, e.marker(1).x, 1e-9);
+        assertEquals(30, e.marker(1).yaw, 1e-6);
+        assertTrue(e.marker(12).wall);
+        assertEquals(0.6, e.marker(12).z, 1e-9);
+        assertEquals(4, e.gates.size());
+        assertEquals("square", e.gates.get(0).type);              // old frames become LED squares at their height
+        assertEquals(0.45, e.gates.get(0).zc, 1e-9);
+    }
+
     private static int count(boolean[] b) {
         int n = 0;
         for (boolean x : b) if (x) n++;
