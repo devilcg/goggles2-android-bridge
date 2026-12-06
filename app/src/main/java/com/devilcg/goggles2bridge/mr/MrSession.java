@@ -14,6 +14,9 @@ public final class MrSession {
     public interface CalibrationListener { void done(String calibJson); }
 
     public final Game game;
+    /** The radio's telemetry (attitude, battery, link): fed by a TelemetryLink when the radio is on USB. */
+    public final Crsf crsf;
+    private volatile TelemetryLink link;
     private final double lensDeg;
     private volatile String calib;
     private volatile boolean calibrating;
@@ -24,6 +27,7 @@ public final class MrSession {
      *  {@code calibJson}: this source's saved lens calibration, or null. */
     public MrSession(Course course, double lensDeg, int raceLaps, String calibJson) {
         this.game = new Game(course, now(), raceLaps);
+        this.crsf = new Crsf(game::attitude);
         this.lensDeg = lensDeg;
         this.calib = calibJson;
     }
@@ -50,6 +54,25 @@ public final class MrSession {
     public void restart() { game.restart(now()); }
 
     public String calib() { return calib; }
+
+    /** Starts reading the radio's telemetry; false if the port could not be opened. */
+    public boolean startTelemetry(TelemetryLink l) {
+        stopTelemetry();
+        if (!l.start()) return false;
+        link = l;
+        return true;
+    }
+
+    public void stopTelemetry() {
+        TelemetryLink l = link;
+        link = null;
+        if (l != null) l.stop();
+    }
+
+    public TelemetryLink telemetry() { return link; }
+
+    /** Radio telemetry heard within the last 2 s. */
+    public boolean telemetryLive() { return link != null && crsf.state.lastFrameT > 0 && now() - crsf.state.lastFrameT < 2; }
 
     public boolean calibrating() { return calibrating; }
 

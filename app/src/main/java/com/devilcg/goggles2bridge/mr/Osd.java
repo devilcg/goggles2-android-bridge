@@ -30,6 +30,9 @@ public final class Osd {
         public double[] drone;         // world x, y
         public double heading;         // radians, world (0 = +y)
         public int calibViews = -1;    // lens calibration: views kept, -1 when none runs
+        public boolean radio;          // radio telemetry heard
+        public int linkQuality = -1;
+        public double voltage = Double.NaN;
         public float[] calibPoints = new float[0];   // board corners seen (x, y pairs)
     }
 
@@ -80,6 +83,7 @@ public final class Osd {
         c.drawColor(0, PorterDuff.Mode.CLEAR);
         if (sc0 != null && sc0.calibViews >= 0) { calibration(sc0); return; }
         tracking(s);
+        if (sc0 != null && sc0.radio) radio(s, sc0);
         minimap(s, sc0);
         inWorld(s, sc0);
         pills(s);
@@ -153,6 +157,26 @@ public final class Osd {
         plain(t, 58, 44, 16, Color.WHITE, Paint.Align.LEFT);
         if (s.status == Game.Status.TRACKING)
             plain(s.seen.length + (s.seen.length == 1 ? " marker" : " markers"), 156, 44, 15, 0x99FFFFFF, Paint.Align.LEFT);
+    }
+
+    /** Radio telemetry under the tracking pill: link quality, battery, and GYRO when the attitude steers the gates. */
+    private void radio(Game.Snapshot s, Scene sc0) {
+        pill(20, 66, 248, 102, 18, PILL);
+        int lq = sc0.linkQuality;
+        int bars = lq < 0 ? 0 : lq >= 90 ? 4 : lq >= 70 ? 3 : lq >= 50 ? 2 : 1;
+        fill.setShader(null);
+        fill.setStyle(Paint.Style.FILL);
+        for (int k = 0; k < 4; k++) {
+            fill.setColor(k < bars ? (bars >= 3 ? GREEN : bars == 2 ? GOLD : RED) : 0x46FFFFFF);
+            c.drawRect(34 + k * 7, 92 - (5 + k * 4), 39 + k * 7, 92, fill);
+        }
+        plain(lq >= 0 ? "LQ " + lq : "LQ –", 66, 90, 14, Color.WHITE, Paint.Align.LEFT);
+        if (!Double.isNaN(sc0.voltage)) plain(String.format(Locale.US, "%.1fV", sc0.voltage), 118, 90, 14, Color.WHITE, Paint.Align.LEFT);
+        if (s.gyro) {
+            fill.setColor(GREEN);
+            c.drawRoundRect(new RectF(176, 74, 238, 94), 10, 10, fill);
+            plain("GYRO", 207, 89, 12, 0xFF0A1A12, Paint.Align.CENTER);
+        }
     }
 
     private void minimap(Game.Snapshot s, Scene sc0) {

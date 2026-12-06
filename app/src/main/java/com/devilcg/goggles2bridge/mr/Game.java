@@ -35,6 +35,7 @@ public final class Game {
         public final boolean[] passed;
         public final int next;                   // gate to fly next (0 = start / finish)
         public final boolean started;            // the lap clock runs
+        public final boolean gyro;               // the gates turn with the drone's attitude (radio telemetry)
         public final int lap;                    // lap being flown (1, 2, ...), 0 before the start
         public final double lapTime, best, last, delta;   // seconds; NaN when not known
         public final double raceTime;            // race: from GO (stopped at the finish)
@@ -54,6 +55,7 @@ public final class Game {
             this.passed = passed;
             this.next = g.nextGate();
             this.started = g.started;
+            this.gyro = g.fusion.ready() && now - g.attT < ATTITUDE_FRESH_S;
             this.lap = g.lap;
             this.lapTime = g.started ? now - g.lapStart : 0;
             this.best = g.best;
@@ -86,6 +88,9 @@ public final class Game {
     private final int raceLaps;
     private Pose pose;
     private final Motion motion = new Motion();
+    private final AttitudeFusion fusion = new AttitudeFusion();
+    private double attP, attR, attY, attT = -1e9;          // latest flight-controller attitude (radio telemetry)
+    static final double ATTITUDE_FRESH_S = 0.25;
     private double poseT = -1e9, trackedSince = -1;
     private Status status = Status.LOST;
     private Phase phase;
@@ -115,6 +120,7 @@ public final class Game {
     public synchronized void update(Pose measured, int[] seenIds, double now) {
         seen = seenIds == null ? new int[0] : seenIds.clone();
         if (measured != null) {
+            if (now - attT < 0.15) fusion.observe(measured.R, attP, attR, attY);   // learn camera vs. attitude
             boolean fresh = pose == null || now - poseT > POSE_HOLD_S;
             pose = fresh ? measured : pose.smoothTo(measured);
             if (fresh) motion.reset();
@@ -127,7 +133,7 @@ public final class Game {
         } else if (pose != null && now - poseT < POSE_HOLD_S) {
             status = Status.HOLDING;
             tick(now);
-            Pose p = motion.predict(now, POSE_HOLD_S);           // flying on through a blurred gate still counts
+            Pose p = predicted(now);                              // flying on through a blurred gate still counts
             if (p != null) fly(p.position(), now);
         } else {
             pose = null;
@@ -236,11 +242,28 @@ public final class Game {
 
     public synchronized List<Double> laps() { return new ArrayList<>(laps); }
 
-    /** The pose carried forward to {@code now} (the detection is older than the frame being drawn). */
+    /** The pose carried forward to {@code now} (the detection is older than the frame being drawn). With the drone's
+     *  attitude from the radio, the camera turns with it: smoother, sooner, and right through marker gaps. */
     private Pose predicted(double now) {
         Pose p = motion.predict(now, POSE_HOLD_S);
-        return p != null ? p : pose;
+        if (p == null) p = pose;
+        if (p != null && now - attT < ATTITUDE_FRESH_S) {
+            double[] R = fusion.cameraR(attP, attR, attY);
+            if (R != null) p = new Pose(R, V.mul(V.mv(R, p.position()), -1));
+        }
+        return p;
     }
+
+    /** The flight controller's attitude (radians, as Betaflight sends it over CRSF), from the telemetry thread. */
+    public synchronized void attitude(double pitch, double roll, double yaw, double t) {
+        attP = pitch; attR = roll; attY = yaw; attT = t;
+    }
+
+    /** True once the drone's attitude explains the marker poses well enough to steer the gates. */
+    public synchronized boolean gyroReady() { return fusion.ready(); }
+
+    /** Learnt camera uptilt in degrees (NaN until ready). */
+    public synchronized double cameraTilt() { return fusion.tiltDeg(); }
 
     private void say(String s, boolean good, double now) { toast = s; toastGood = good; toastT = now; }
 

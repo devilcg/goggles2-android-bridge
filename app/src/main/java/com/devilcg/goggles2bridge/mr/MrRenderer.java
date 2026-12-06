@@ -396,6 +396,9 @@ public final class MrRenderer {
             o[i] = q[0]; o[i + 1] = q[1];
         }
         scene.calibPoints = o;
+        scene.radio = session.telemetryLive();
+        scene.linkQuality = session.crsf.state.linkQuality;
+        scene.voltage = session.crsf.state.voltage;
         if (s.pose == null) return;
         List<Gate> gates = game.course().gates();
         if (!gates.isEmpty()) {
