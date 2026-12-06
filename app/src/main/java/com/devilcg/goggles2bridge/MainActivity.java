@@ -658,6 +658,28 @@ public class MainActivity extends Activity implements Bridge.Listener {
                 .show();
     }
 
+    /** Saves the gates and obstacles placed by hovering: into the pilot's own course, or a new ★ copy of a built-in one. */
+    void savePlaced(MrSession ms, Runnable after) {
+        Course c = ms.game.course();
+        if (c.gates().size() < 2) { tell("Place at least two gates first (the first is the start).", "게이트를 2개 이상 놓아 주세요(첫 게이트가 출발)."); return; }
+        CourseDraft d = CourseDraft.of(c, null);
+        String from = c.name;
+        if (!CourseLoader.isMine(from)) { d.title = c.title + T.s(" (my copy)", " (내 복사본)"); d.name = uniqueName(CourseDraft.slug(d.title)); }
+        else d.name = from;
+        try {
+            CourseLoader.save(this, d.name, d.toJson());
+            String map = prefs.getString("map_" + from, null);
+            if (map != null && !d.name.equals(from)) prefs.edit().putString("map_" + d.name, map).apply();
+            mrCourse = d.name;
+            prefs.edit().putString("mrCourse", d.name).apply();
+            tell("Course saved: " + d.title + " (" + c.gates().size() + " gates).", "코스 저장: " + d.title + " (게이트 " + c.gates().size() + "개).");
+            showMr();
+            if (after != null) after.run();
+        } catch (Exception e) {
+            tell("Could not save: " + e.getMessage(), "저장하지 못했어요.");
+        }
+    }
+
     /** A message the pilot should see now (a short toast) and in the log. */
     void tell(String en, String ko) {
         say(en);

@@ -111,10 +111,31 @@ public final class Course {
         version++;
     }
 
+    /** Every gate gone (a course laid out from scratch by hovering): the next one placed is the start. */
+    public void clearGates() {
+        gateSpecs.clear();
+        restart();
+        version++;
+    }
+
+    public void addObstacle(Obstacle.Spec s) {
+        List<Obstacle.Spec> l = new ArrayList<>(obstacleSpecs);
+        l.add(s);
+        setObstacles(l);
+    }
+
+    public boolean removeLastObstacle() {
+        if (obstacleSpecs.isEmpty()) return false;
+        List<Obstacle.Spec> l = new ArrayList<>(obstacleSpecs);
+        l.remove(l.size() - 1);
+        setObstacles(l);
+        return true;
+    }
+
     /** Takes back the last gate added (never the start). */
     public boolean removeLastGate() {
         synchronized (gateSpecs) {
-            if (gateSpecs.size() <= 1) return false;
+            if (gateSpecs.isEmpty()) return false;
             gateSpecs.remove(gateSpecs.size() - 1);
         }
         restart();

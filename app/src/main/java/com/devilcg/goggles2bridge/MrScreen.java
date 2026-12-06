@@ -202,7 +202,7 @@ final class MrScreen {
             if (dlg == null || !dlg.isShowing()) return;
             MrSession ms = a.session();
             boolean m = ms != null && ms.mapping(), cal = ms != null && ms.calibrating();
-            String key = pilotsKey(ms);
+            String key = pilotsKey(ms) + (ms == null ? "" : "|" + ms.game.placingType() + ":" + ms.game.course().version);
             if (m != mapping || cal != calibrating || !key.equals(pilotKey)) render();      // a state changed: redraw
             else updateLive();
             tick();
@@ -215,7 +215,7 @@ final class MrScreen {
         boolean live = a.isLive() && ms != null;
         mapping = ms != null && ms.mapping();
         calibrating = ms != null && ms.calibrating();
-        pilotKey = pilotsKey(ms);
+        pilotKey = pilotsKey(ms) + (ms == null ? "" : "|" + ms.game.placingType() + ":" + ms.game.course().version);
 
         // top bar
         LinearLayout top = new LinearLayout(a);
@@ -395,6 +395,8 @@ final class MrScreen {
         body.addView(h, margins(18, 6, 18, 0));
         updateLive();
 
+        placeSection(ms);
+
         section(T.s("Wi-Fi race", "와이파이 레이스"));
         LinearLayout list = list();
         Lobby lobby = ms.lobby();
@@ -506,6 +508,69 @@ final class MrScreen {
         for (Lobby.Pilot p : l.heard(now())) b.append(p.id).append(':').append(p.channel).append(',');
         b.append(l.me.channel);
         return b.toString();
+    }
+
+    // ---- placing gates by hovering
+
+    private String placeType = "ring";
+
+    /** Gates and obstacles dropped where the drone hovers: the pilot keeps both hands on the sticks. */
+    private void placeSection(MrSession ms) {
+        String on = ms.game.placingType();
+        section(T.s("Place gates by hovering", "호버링으로 게이트 놓기"));
+        LinearLayout box = box();
+        TextView hint = text(on == null
+                ? T.s("Pick a gate or an obstacle, tap Start, then fly: hover still for 2 s and it drops right there, facing where the drone faces, at its height.",
+                "게이트나 장애물을 고르고 시작을 누른 뒤 날아요. 2초 동안 가만히 떠 있으면 그 자리에, 드론이 보는 방향과 높이로 놓여요.")
+                : T.f("Placing: %s · %d placed. Hover still 2 s to drop the next one (move 60 cm away first).",
+                "놓는 중: %s · %d개. 다음 것은 60cm 이상 옮긴 뒤 2초 호버링.", MainActivity.typeLabel(on), ms.game.snapshot(now()).placed),
+                13, on == null ? MUTED : GREEN, on != null);
+        hint.setLineSpacing(dp(2), 1f);
+        box.addView(hint);
+        HorizontalScrollView hs = new HorizontalScrollView(a);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = new LinearLayout(a);
+        chips.setPadding(0, dp(10), 0, dp(4));
+        List<String> types = new ArrayList<>(java.util.Arrays.asList(com.devilcg.goggles2bridge.mr.CourseDraft.TYPES));
+        types.addAll(java.util.Arrays.asList(com.devilcg.goggles2bridge.mr.Obstacle.TYPES));
+        String cur = on != null ? on : placeType;
+        for (String t : types) {
+            boolean sel = t.equals(cur), obs = com.devilcg.goggles2bridge.mr.CourseDraft.isObstacle(t);
+            TextView c = text((obs ? "⚠ " : "") + MainActivity.typeLabel(t), 13, sel ? INK : TEXT, true);
+            c.setPadding(dp(12), dp(8), dp(12), dp(8));
+            c.setBackground(ripple(round(sel ? (obs ? RED : ORANGE) : CARD2, 16, 0)));
+            c.setOnClickListener(v -> {
+                placeType = t;
+                if (ms.game.placingType() != null) ms.game.placing(t);
+                render();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(6);
+            chips.addView(c, lp);
+        }
+        hs.addView(chips);
+        box.addView(hs);
+        LinearLayout b1 = new LinearLayout(a);
+        bigButton(b1, on == null ? T.s("📍 Start", "📍 시작") : T.s("■ Stop", "■ 멈춤"), on == null, () -> {
+            ms.game.placing(ms.game.placingType() == null ? placeType : null);
+            render();
+        });
+        bigButton(b1, T.s("↶ Undo", "↶ 되돌리기"), false, () -> {
+            if (!ms.game.undoPlaced()) a.tell("Nothing placed to take back.", "되돌릴 게 없어요.");
+            render();
+        });
+        bigButton(b1, T.s("💾 Save", "💾 저장"), false, () -> a.savePlaced(ms, this::render));
+        box.addView(b1, margins(0, 8, 0, 0));
+        TextView clear = text(T.s("Start from scratch: clear every gate", "처음부터: 게이트 전부 지우기"), 13, RED, false);
+        clear.setPadding(0, dp(12), 0, 0);
+        clear.setOnClickListener(v -> new android.app.AlertDialog.Builder(a)
+                .setTitle(T.s("Clear every gate?", "게이트를 전부 지울까요?"))
+                .setMessage(T.s("The markers stay. The first gate you place next is the start / finish. Nothing is saved until you tap Save.",
+                        "마커는 그대로예요. 다음에 놓는 첫 게이트가 출발·결승이 돼요. 저장을 누르기 전에는 파일이 바뀌지 않아요."))
+                .setPositiveButton(T.s("Clear", "지우기"), (d, w) -> { ms.game.course().clearGates(); render(); })
+                .setNegativeButton(T.s("Cancel", "취소"), null).show());
+        box.addView(clear);
+        body.addView(box, margins(18, 0, 18, 0));
     }
 
     // ---- printing

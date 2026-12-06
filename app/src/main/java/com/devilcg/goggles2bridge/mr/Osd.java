@@ -134,6 +134,7 @@ public final class Osd {
             plain("REC", W / 2f - 16, 36, 17, Color.WHITE, Paint.Align.LEFT);
         }
         if (sc0 != null && !sc0.standings.isEmpty() && s.phase != Game.Phase.FINISHED) standings(s, sc0);
+        if (s.placing != null) { placing(s); return; }
         if (s.phase == Game.Phase.FINISHED) result(s, sc0);
         else toast(s, sc0);
     }
@@ -426,6 +427,31 @@ public final class Osd {
     }
 
     /** Race finished: total, every lap (best in green), and when the next countdown comes. */
+    /** Placement mode: what drops, how long to hold still (a ring filling round the centre), how many so far. */
+    private void placing(Game.Snapshot s) {
+        boolean obs = CourseDraft.isObstacle(s.placing);
+        String name = CourseEditorView.label(s.placing).toUpperCase(Locale.ROOT);
+        pill(W / 2f - 300, 22, W / 2f + 300, 104, 26, 0xE00C0E14);
+        fancy("PLACE MODE", W / 2f, 62, 30, Color.WHITE, obs ? RED : 0xFF78F5FF, 3.5f, true, Paint.Align.CENTER);
+        plain("HOVER STILL 2 s TO DROP: " + (obs ? "⚠ " : "") + name + "   ·   PLACED " + s.placed, W / 2f, 92, 17,
+                0xCCFFFFFF, Paint.Align.CENTER);
+        float cx = W / 2f, cy = H / 2f, r = 54;
+        line.setShader(null);
+        line.setColor(0x55FFFFFF);
+        line.setStrokeWidth(8);
+        c.drawCircle(cx, cy, r, line);
+        if (s.placeHold > 0) {
+            line.setColor(obs ? RED : GREEN);
+            c.drawArc(new RectF(cx - r, cy - r, cx + r, cy + r), -90, (float) (360 * s.placeHold), false, line);
+        }
+        line.setStrokeWidth(3);
+        line.setColor(0xCCFFFFFF);
+        c.drawLine(cx - 14, cy, cx + 14, cy, line);
+        c.drawLine(cx, cy - 14, cx, cy + 14, line);
+        if (s.pop != null)
+            fancy(s.pop, W / 2f, cy + r + 56, 34, 0xFFBEFFDC, GREEN, 4, true, Paint.Align.CENTER);
+    }
+
     /** Racing others: the place badge and the order, left of the view. */
     private void standings(Game.Snapshot s, Scene sc0) {
         if (s.phase == Game.Phase.RACING && sc0.place > 0) {

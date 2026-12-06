@@ -60,6 +60,9 @@ public final class Game {
         public final double hitAge;               // seconds since an obstacle was touched (large: none lately)
         public final int hits;                    // obstacles touched in this run
         public final double obstacleT;            // the game clock, for drawing the moving obstacles
+        public final String placing;              // placement mode: the gate / obstacle type to drop, else null
+        public final double placeHold;            // 0..1 while hovering still, 1 = dropped
+        public final int placed;                  // dropped in this placement session
 
         Snapshot(Game g, double now, boolean[] passed, int done) {
             this.pose = g.status == Status.LOST ? null : g.predicted(now);
@@ -111,6 +114,9 @@ public final class Game {
             this.hitAge = now - g.hitT;
             this.hits = g.hits;
             this.obstacleT = now;
+            this.placing = g.placing;
+            this.placeHold = g.placing == null || g.hoverSince < 0 ? 0 : Math.min(1, (now - g.hoverSince) / PLACE_HOLD_S);
+            this.placed = g.placed;
         }
 
         /** HUD lines for a plain text display (tests, logs). */
@@ -163,6 +169,13 @@ public final class Game {
     private double lastGateT = -1e9, popT = -1e9, deadline;
     private String pop;
     private double hitT = -1e9;
+    // placement mode: hover still to drop a gate / obstacle where the drone is
+    static final double PLACE_HOLD_S = 2.0, PLACE_STILL_M = 0.12, PLACE_GAP_M = 0.6;
+    private volatile String placing;
+    private double hoverSince = -1;
+    private double[] holdAt, lastPlaced;
+    private int placed;
+    private final List<String> placedKinds = new ArrayList<>();      // "g" or "o", for undo
     private int hits;
     private final List<Burst> bursts = new ArrayList<>();
     private volatile boolean holdStart;          // racing others: wait for the shared GO
@@ -226,6 +239,7 @@ public final class Game {
             status = Status.TRACKING;
             tick(now);
             fly(pose.position(), now);
+            if (placing != null) hover(pose, now);
         } else if (pose != null && now - poseT < POSE_HOLD_S) {
             status = Status.HOLDING;
             tick(now);
@@ -460,6 +474,63 @@ public final class Game {
             score += 10;
             sound(Sound.COIN);
         }
+    }
+
+    // ---------------------------------------------------------------- placement mode
+
+    /** Starts (type) or ends (null) placement mode: hover still for 2 s to drop one where the drone is. */
+    public synchronized void placing(String type) {
+        placing = type;
+        hoverSince = -1;
+        if (type == null) { lastPlaced = null; }
+    }
+
+    public String placingType() { return placing; }
+
+    private void hover(Pose p, double now) {
+        double[] c = p.position();
+        if (holdAt == null || V.norm(V.sub(c, holdAt)) > PLACE_STILL_M) {   // moving: start over from here
+            holdAt = c;
+            hoverSince = lastPlaced != null && V.norm(V.sub(c, lastPlaced)) < PLACE_GAP_M ? -1 : now;
+            return;
+        }
+        if (hoverSince < 0 || now - hoverSince < PLACE_HOLD_S) return;
+        double[] fwd = V.mtv(p.R, new double[]{0, 0, 1});
+        double yaw = CourseDraft.round(Math.toDegrees(Math.atan2(-fwd[0], fwd[1])), 15);
+        String type = placing;
+        if (CourseDraft.isObstacle(type)) {
+            course.addObstacle(new Obstacle.Spec(type, round(c[0]), round(c[1]), yaw, Math.max(0.15, round(c[2])), Double.NaN, Double.NaN));
+            placedKinds.add("o");
+        } else {
+            double zc = c[2];
+            if ("double".equals(type)) {                        // the camera goes through the top square
+                Gate d = new Gate(new Course.GateSpec(type, 0, 0, 0), 1);
+                zc -= d.zcTop - d.zc;
+            }
+            Gate def = new Gate(new Course.GateSpec(type, 0, 0, 0), 1);
+            zc = Math.max(def.size / 2 + 0.05, zc);
+            course.addGate(new Course.GateSpec(type, round(c[0]), round(c[1]), yaw, "flag".equals(type) ? Double.NaN : round(zc),
+                    Double.NaN, 0, 0.5, 0.5, null));
+            placedKinds.add("g");
+        }
+        placed++;
+        lastPlaced = c;
+        hoverSince = -1;
+        sound(Sound.STAR);
+        pop = (CourseDraft.isObstacle(type) ? "OBSTACLE " : "GATE ") + placed + " PLACED";
+        popT = now;
+    }
+
+    private static double round(double v) { return Math.round(v * 100) / 100.0; }
+
+    /** Takes back the last one dropped in this placement session. */
+    public synchronized boolean undoPlaced() {
+        if (placedKinds.isEmpty()) return false;
+        String k = placedKinds.remove(placedKinds.size() - 1);
+        boolean ok = "o".equals(k) ? course.removeLastObstacle() : course.removeLastGate();
+        if (ok) placed--;
+        lastPlaced = null;
+        return ok;
     }
 
     /** An obstacle touched: 2 s on the clock (lap, race; off the arcade time), the combo gone, a few points off. */
