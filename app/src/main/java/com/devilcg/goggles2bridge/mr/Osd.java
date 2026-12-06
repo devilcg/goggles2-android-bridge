@@ -22,6 +22,8 @@ import java.util.Locale;
 
 public final class Osd {
     public static final int W = 1280, H = 720;
+    /** The phone DVR is recording: a small REC in the goggles. */
+    public static volatile boolean recording;
 
     /** Another pilot on the Wi-Fi (or this phone in the standings). */
     public static final class Rival {
@@ -109,6 +111,13 @@ public final class Osd {
         pills(s);
         score(s);
         clock(s);
+        if (recording) {
+            fill.setShader(null);
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor((System.currentTimeMillis() / 600) % 2 == 0 ? RED : 0x66FF5C6C);
+            c.drawCircle(W / 2f - 30, 30, 8, fill);
+            plain("REC", W / 2f - 16, 36, 17, Color.WHITE, Paint.Align.LEFT);
+        }
         if (sc0 != null && !sc0.standings.isEmpty() && s.phase != Game.Phase.FINISHED) standings(s, sc0);
         if (s.phase == Game.Phase.FINISHED) result(s, sc0);
         else toast(s, sc0);

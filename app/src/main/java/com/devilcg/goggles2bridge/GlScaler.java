@@ -25,6 +25,38 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 final class GlScaler {
+    /** How the picture fills the goggles: 0 its own shape with black bars (4:3 analog), 1 stretched to 16:9,
+     *  2 filled (cropped top and bottom). */
+    static volatile int aspect;
+    /** No picture: the stream stopped, or the receiver shows a flat screen (lost video). Read by the app. */
+    static volatile boolean signalLost;
+
+    private static final String NOISE_FS =
+            "precision mediump float; uniform float uT;\n"
+            + "float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\n"
+            + "void main() { vec2 c = floor(gl_FragCoord.xy / 2.0); float n = h(c + vec2(uT * 61.0, uT * 17.0));\n"
+            + "  float line = 0.85 + 0.15 * sin(gl_FragCoord.y * 0.9 + uT * 40.0);\n"
+            + "  gl_FragColor = vec4(vec3(0.12 + 0.55 * n) * line, 1.0); }\n";
+    private static final String PLAIN_VS =
+            "attribute vec4 aPos; attribute vec2 aTex; varying vec2 vTex; void main() { gl_Position = aPos; vTex = aTex; }\n";
+    private static final String LABEL_FS =
+            "precision mediump float; varying vec2 vTex; uniform sampler2D sTex; void main() { gl_FragColor = texture2D(sTex, vTex); }\n";
+    private int noiseProg, nPos, nT, labelProg, lPos, lTex, lSampler, labelTexId;
+    private FloatBuffer labelQuad;                       // texture rows run top-down: t flipped
+    private long lastFrameNs = System.nanoTime(), flatSinceNs = -1;
+    private int frameCount;
+    private boolean flat;
+    private final java.nio.ByteBuffer px = java.nio.ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder());
+    private final Runnable watchdog = new Runnable() {
+        @Override public void run() {
+            if (texture == null) return;
+            if (System.nanoTime() - lastFrameNs > 500_000_000L) {   // the stream stopped: keep the goggles fed with snow
+                signalLost = true;
+                drawNoSignal();
+            }
+            handler.postDelayed(this, 66);
+        }
+    };
     private static final String VS =
             "attribute vec4 aPos; attribute vec4 aTex; uniform mat4 uTex; varying vec2 vTex;\n"
             + "void main() { gl_Position = aPos; vTex = (uTex * aTex).xy; }\n";
@@ -105,6 +137,19 @@ final class GlScaler {
         texture.setDefaultBufferSize(inW, inH);
         texture.setOnFrameAvailableListener(st -> draw(), handler);
         input = new Surface(texture);
+        noiseProg = link(compile(GLES20.GL_VERTEX_SHADER, PLAIN_VS), compile(GLES20.GL_FRAGMENT_SHADER, NOISE_FS));
+        nPos = GLES20.glGetAttribLocation(noiseProg, "aPos");
+        nT = GLES20.glGetUniformLocation(noiseProg, "uT");
+        labelProg = link(compile(GLES20.GL_VERTEX_SHADER, PLAIN_VS), compile(GLES20.GL_FRAGMENT_SHADER, LABEL_FS));
+        lPos = GLES20.glGetAttribLocation(labelProg, "aPos");
+        lTex = GLES20.glGetAttribLocation(labelProg, "aTex");
+        lSampler = GLES20.glGetUniformLocation(labelProg, "sTex");
+        labelTexId = labelTexture();
+        float[] lq = {-1, -1, 0, 1, 1, -1, 1, 1, -1, 1, 0, 0, 1, 1, 1, 0};
+        labelQuad = ByteBuffer.allocateDirect(lq.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        labelQuad.put(lq).position(0);
+        signalLost = false;
+        handler.postDelayed(watchdog, 500);
         if (mr != null) {
             try {
                 mr.setup(outW, outH, inW, inH);
@@ -123,11 +168,30 @@ final class GlScaler {
         GLES20.glViewport(0, 0, outW, outH);
         GLES20.glClearColor(0, 0, 0, 1);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
-        // keep the picture's shape: fit inside, black bars on the sides (4:3) or top and bottom
-        float s = Math.min(outW / (float) inW, outH / (float) inH);
-        int w = Math.round(inW * s), h = Math.round(inH * s), x = (outW - w) / 2, y = (outH - h) / 2;
+        lastFrameNs = System.nanoTime();
+        int x, y, w, h;
+        if (aspect == 1) { x = 0; y = 0; w = outW; h = outH; }                 // stretched to the goggles' 16:9
+        else {
+            // 0: keep the picture's shape, black bars on the sides (4:3) or top and bottom; 2: fill, crop the rest
+            float s = aspect == 2 ? Math.max(outW / (float) inW, outH / (float) inH) : Math.min(outW / (float) inW, outH / (float) inH);
+            w = Math.round(inW * s); h = Math.round(inH * s); x = (outW - w) / 2; y = (outH - h) / 2;
+        }
         GLES20.glViewport(x, y, w, h);
         drawPicture();
+        if (++frameCount % 5 == 0) flat = isFlat(x, y, w, h);
+        if (flat) {                                     // the receiver lost the drone: its blue / black screen becomes snow
+            if (flatSinceNs < 0) flatSinceNs = lastFrameNs;
+            if (lastFrameNs - flatSinceNs > 400_000_000L) {
+                signalLost = true;
+                noise(x, y, w, h);
+                label();
+                present(lastFrameNs);
+                return;
+            }
+        } else {
+            flatSinceNs = -1;
+            signalLost = false;
+        }
         if (mr != null) {
             try {
                 mr.frame(this::drawPicture, x, y, w, h);
@@ -137,9 +201,100 @@ final class GlScaler {
                 mr = null;
             }
         }
-        long ts = texture.getTimestamp();             // 0 from some producers (the UVC driver): use the clock
-        EGLExt.eglPresentationTimeANDROID(display, eglSurface, ts != 0 ? ts : System.nanoTime());
+        long ts = texture.getTimestamp(), now = System.nanoTime();   // 0 from some producers (the UVC driver), or another
+        if (ts == 0 || Math.abs(ts - now) > 1_000_000_000L) ts = now;  // clock: the drawing time (the latency meter uses it)
+        present(ts);
+    }
+
+    private void present(long ts) {
+        EGLExt.eglPresentationTimeANDROID(display, eglSurface, ts);
         EGL14.eglSwapBuffers(display, eglSurface);
+    }
+
+    /** Nine spots of the picture all one colour (within a few levels): a receiver's no-video screen. */
+    private boolean isFlat(int x, int y, int w, int h) {
+        int lo0 = 255, hi0 = 0, lo1 = 255, hi1 = 0, lo2 = 255, hi2 = 0;
+        for (int i = 1; i <= 3; i++)
+            for (int j = 1; j <= 3; j++) {
+                int sx = Math.max(0, Math.min(outW - 1, x + w * i / 4)), sy = Math.max(0, Math.min(outH - 1, y + h * j / 4));
+                px.position(0);
+                GLES20.glReadPixels(sx, sy, 1, 1, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, px);
+                int r = px.get(0) & 0xFF, g = px.get(1) & 0xFF, b = px.get(2) & 0xFF;
+                lo0 = Math.min(lo0, r); hi0 = Math.max(hi0, r);
+                lo1 = Math.min(lo1, g); hi1 = Math.max(hi1, g);
+                lo2 = Math.min(lo2, b); hi2 = Math.max(hi2, b);
+            }
+        return hi0 - lo0 <= 6 && hi1 - lo1 <= 6 && hi2 - lo2 <= 6;
+    }
+
+    /** Snow and NO SIGNAL when the stream itself stopped (watchdog). */
+    private void drawNoSignal() {
+        GLES20.glViewport(0, 0, outW, outH);
+        GLES20.glClearColor(0, 0, 0, 1);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        float s = Math.min(outW / (float) inW, outH / (float) inH);
+        int w = aspect == 1 ? outW : Math.round(inW * s), h = aspect == 1 ? outH : Math.round(inH * s);
+        noise((outW - w) / 2, (outH - h) / 2, w, h);
+        label();
+        present(System.nanoTime());
+    }
+
+    private void noise(int x, int y, int w, int h) {
+        GLES20.glViewport(x, y, w, h);
+        GLES20.glUseProgram(noiseProg);
+        GLES20.glUniform1f(nT, (System.nanoTime() % 10_000_000_000L) / 1e9f);
+        quad.position(0);
+        GLES20.glVertexAttribPointer(nPos, 2, GLES20.GL_FLOAT, false, 16, quad);
+        GLES20.glEnableVertexAttribArray(nPos);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+    }
+
+    /** The NO SIGNAL plate in the middle (512 x 128 texture, drawn 40% of the width). */
+    private void label() {
+        int lw = Math.round(outW * 0.4f), lh = lw / 4;
+        GLES20.glViewport((outW - lw) / 2, (outH - lh) / 2, lw, lh);
+        GLES20.glEnable(GLES20.GL_BLEND);
+        GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA);
+        GLES20.glUseProgram(labelProg);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, labelTexId);
+        GLES20.glUniform1i(lSampler, 0);
+        labelQuad.position(0);
+        GLES20.glVertexAttribPointer(lPos, 2, GLES20.GL_FLOAT, false, 16, labelQuad);
+        GLES20.glEnableVertexAttribArray(lPos);
+        labelQuad.position(2);
+        GLES20.glVertexAttribPointer(lTex, 2, GLES20.GL_FLOAT, false, 16, labelQuad);
+        GLES20.glEnableVertexAttribArray(lTex);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+        GLES20.glDisable(GLES20.GL_BLEND);
+        GLES20.glViewport(0, 0, outW, outH);
+    }
+
+    private static int labelTexture() {
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(512, 128, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(b);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xD20C0E14);
+        c.drawRoundRect(new android.graphics.RectF(4, 4, 508, 124), 40, 40, p);
+        p.setTextAlign(android.graphics.Paint.Align.CENTER);
+        p.setTypeface(android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.ITALIC));
+        p.setTextSize(58);
+        p.setColor(0xFFFF5C6C);
+        c.drawText("NO SIGNAL", 256, 74, p);
+        p.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        p.setTextSize(20);
+        p.setColor(0xCCFFFFFF);
+        c.drawText("CHECK VTX POWER · CHANNEL · RANGE", 256, 106, p);
+        int[] t = new int[1];
+        GLES20.glGenTextures(1, t, 0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, t[0]);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+        android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, b, 0);
+        b.recycle();
+        return t[0];
     }
 
     /** The camera picture into the current framebuffer and viewport. */
@@ -181,6 +336,8 @@ final class GlScaler {
     void release() {
         CountDownLatch done = new CountDownLatch(1);
         handler.post(() -> {
+            handler.removeCallbacks(watchdog);
+            signalLost = false;
             if (mr != null) { mr.release(); mr = null; }
             if (input != null) input.release();
             if (texture != null) { texture.release(); texture = null; }

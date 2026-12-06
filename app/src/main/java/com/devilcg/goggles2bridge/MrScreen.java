@@ -32,6 +32,7 @@ import com.devilcg.goggles2bridge.mr.Game;
 import com.devilcg.goggles2bridge.mr.Lobby;
 import com.devilcg.goggles2bridge.mr.MarkerMap;
 import com.devilcg.goggles2bridge.mr.MrSession;
+import com.devilcg.goggles2bridge.mr.Vtx;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -333,6 +334,7 @@ final class MrScreen {
                 T.s("Same Wi-Fi or hotspot, same course and mode", "같은 와이파이·핫스팟, 같은 코스·모드끼리"),
                 a.prefs().getBoolean("mrMulti", false), v -> a.prefs().edit().putBoolean("mrMulti", v).apply());
         navRow(list, "🪪", T.s("Pilot name", "파일럿 이름"), a.pilotName(), () -> a.askPilotName(null, this::render));
+        navRow(list, "📻", T.s("My VTX channel", "내 VTX 채널"), channelLine(), () -> channelPicker(null));
         navRow(list, "🔭", T.s("Lens", "렌즈"), lensLine(), this::lensSetup);
         navRow(list, "🗺", T.s("Marker map", "마커 맵"), mapLine(), this::mapSetup);
         body.addView(list, margins(18, 0, 18, 0));
@@ -400,7 +402,17 @@ final class MrScreen {
                         : T.f("%d pilots on this course", "이 코스에 %d명", lobby.rivals(now()).size() + 1),
                 lobby != null, v -> { if (v) a.joinMulti(ms); else a.leaveMulti(ms); render(); });
         navRow(list, "🪪", T.s("Pilot name", "파일럿 이름"), a.pilotName(), () -> a.askPilotName(ms, this::render));
+        navRow(list, "📻", T.s("My VTX channel", "내 VTX 채널"), channelLine(), () -> channelPicker(ms));
+        channelAdvice(ms);
         pilotList = list;
+        if (pilotListPending != null) {
+            View div = new View(a);
+            div.setBackgroundColor(LINE);
+            list.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            list.addView(pilotListPending);
+            pilotListPending = null;
+        }
+        pilotFixed = list.getChildCount();
         body.addView(list, margins(18, 0, 18, 0));
         updatePilots(ms);
 
@@ -455,7 +467,7 @@ final class MrScreen {
 
     private void updatePilots(MrSession ms) {
         if (pilotList == null) return;
-        while (pilotList.getChildCount() > 2) pilotList.removeViewAt(2);
+        while (pilotList.getChildCount() > pilotFixed) pilotList.removeViewAt(pilotFixed);
         Lobby l = ms.lobby();
         if (l == null) return;
         double t = now();
@@ -479,6 +491,9 @@ final class MrScreen {
             nm.setPadding(dp(12), 0, 0, 0);
             r.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             String tail = p.finished() ? String.format(Locale.US, "%.2f", p.total) : p.ready ? T.s("ready", "준비") : p.racing() ? T.f("lap %d", "%d랩", Math.max(1, p.lap)) : "";
+            boolean clash = p != l.me && Vtx.clash(p.channel, l.me.channel);
+            TextView ch = text("📻 " + Vtx.name(p.channel) + "  ", 13, clash ? RED : MUTED, clash);
+            r.addView(ch);
             r.addView(text((i + 1) + ". " + tail, 13, MUTED, false));
             pilotList.addView(r);
         }
@@ -488,7 +503,8 @@ final class MrScreen {
         Lobby l = ms == null ? null : ms.lobby();
         if (l == null) return "-";
         StringBuilder b = new StringBuilder();
-        for (Lobby.Pilot p : l.rivals(now())) b.append(p.id).append(',');
+        for (Lobby.Pilot p : l.heard(now())) b.append(p.id).append(':').append(p.channel).append(',');
+        b.append(l.me.channel);
         return b.toString();
     }
 
@@ -528,6 +544,106 @@ final class MrScreen {
                 .setNegativeButton(T.s("Cancel", "취소"), null)
                 .show();
     }
+
+    // ---- video channels
+
+    private String channelLine() {
+        int c = Vtx.code(a.prefs().getString("vtx", ""));
+        return c == 0 ? T.s("Not set · tell the others which channel you fly", "설정 안 함 · 다른 파일럿에게 내 채널 알리기")
+                : Vtx.name(c) + " · " + Vtx.mhz(c) + " MHz";
+    }
+
+    /** The VTX channel grid (bands x 8) and the channel sets for 2 to 8 pilots. */
+    private void channelPicker(MrSession ms) {
+        LinearLayout v = new LinearLayout(a);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(dp(16), dp(8), dp(16), dp(8));
+        int cur = Vtx.code(a.prefs().getString("vtx", ""));
+        final android.app.AlertDialog[] dlg = new android.app.AlertDialog[1];
+        for (int b = 0; b < Vtx.BANDS.length; b++) {
+            LinearLayout row = new LinearLayout(a);
+            for (int ch = 1; ch <= 8; ch++) {
+                final int code = Vtx.code(b, ch);
+                TextView t = text(Vtx.name(code), 13, code == cur ? INK : TEXT, true);
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(0, dp(9), 0, dp(9));
+                t.setBackground(ripple(round(code == cur ? ORANGE : CARD2, 8, 0)));
+                t.setOnClickListener(x -> { setChannel(code, ms); if (dlg[0] != null) dlg[0].dismiss(); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+                row.addView(t, lp);
+            }
+            v.addView(row);
+        }
+        StringBuilder g = new StringBuilder(T.s("Good channel sets (low interference):\n", "간섭이 적은 채널 조합:\n"));
+        for (int n = 2; n <= 8; n++) {
+            g.append(T.f("%d pilots: ", "%d명: ", n));
+            int[] set = Vtx.set(n);
+            for (int i = 0; i < set.length; i++) g.append(i == 0 ? "" : " ").append(Vtx.name(set[i]));
+            g.append('\n');
+        }
+        g.append(T.s("In a Wi-Fi race the app gives everyone a channel from these sets.", "와이파이 레이스에서는 앱이 이 조합으로 채널을 나눠 줘요."));
+        TextView guide = text(g.toString(), 12, MUTED, false);
+        guide.setLineSpacing(dp(2), 1f);
+        guide.setPadding(dp(4), dp(12), dp(4), 0);
+        v.addView(guide);
+        ScrollView sv = new ScrollView(a);
+        sv.addView(v);
+        dlg[0] = new android.app.AlertDialog.Builder(a)
+                .setTitle(T.s("📻 My VTX channel", "📻 내 VTX 채널"))
+                .setView(sv)
+                .setNeutralButton(T.s("Not set", "설정 안 함"), (d, w) -> setChannel(0, ms))
+                .setNegativeButton(T.s("Cancel", "취소"), null)
+                .show();
+    }
+
+    private void setChannel(int code, MrSession ms) {
+        a.prefs().edit().putString("vtx", code == 0 ? "" : Vtx.name(code)).apply();
+        if (ms != null) ms.setChannel(code);
+        render();
+    }
+
+    /** In a Wi-Fi race: the channel the plan gives this pilot, and who would spoil whose picture. */
+    private void channelAdvice(MrSession ms) {
+        Lobby l = ms.lobby();
+        if (l == null || l.heard(now()).isEmpty()) return;
+        List<Lobby.Pilot> all = l.channelPlan(now(), new int[0]);
+        int[] plan = new int[all.size()];
+        l.channelPlan(now(), plan);
+        int mine = plan[0];
+        if (mine == 0 || Vtx.mhz(mine) == Vtx.mhz(l.me.channel)) {
+            if (l.me.channel != 0 && l.clashes(now()).isEmpty()) {
+                TextView ok = text(T.f("✓ Channels are clear: you fly %s.", "✓ 채널 겹침 없음: 나는 %s.", Vtx.name(l.me.channel)), 13, GREEN, true);
+                ok.setPadding(dp(14), dp(10), dp(14), dp(10));
+                pilotListPending = ok;
+            }
+            return;
+        }
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(12), dp(14), dp(12));
+        box.setBackgroundColor(0x33FF5C6C);
+        StringBuilder who = new StringBuilder();
+        for (int i = 1; i < all.size(); i++)
+            who.append(i == 1 ? "" : ", ").append(all.get(i).name).append(' ').append(Vtx.name(plan[i]));
+        box.addView(text(l.me.channel == 0
+                ? T.f("📻 Fly on %s (set your VTX and receiver)", "📻 %s 채널로 날아요 (VTX와 수신기 맞추기)", Vtx.name(mine))
+                : T.f("⚠ Change %s → %s: your channel is too close to another pilot", "⚠ %s → %s 로 바꾸세요: 다른 파일럿과 채널이 가까워요",
+                        Vtx.name(l.me.channel), Vtx.name(mine)), 14, TEXT, true));
+        TextView w = text(T.s("Plan: ", "배정: ") + who, 12, MUTED, false);
+        w.setPadding(0, dp(4), 0, dp(8));
+        box.addView(w);
+        TextView b = text(T.f("I switched to %s", "%s 로 바꿨어요", Vtx.name(mine)), 14, INK, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(10), dp(10), dp(10), dp(10));
+        b.setBackground(ripple(round(ORANGE, 12, 0)));
+        b.setOnClickListener(x -> setChannel(mine, ms));
+        box.addView(b);
+        pilotListPending = box;
+    }
+
+    private View pilotListPending;
+    private int pilotFixed;
 
     // ---- setup rows
 

@@ -17,6 +17,22 @@ public final class AnnexB {
         return false;
     }
 
+    /** The NAL units of {@code data}, each with a 4-byte start code (for csd-0 = SPS, csd-1 = PPS of an MP4). */
+    public static byte[][] split(byte[] data) {
+        java.util.List<int[]> starts = new java.util.ArrayList<>();   // {start code index, payload index}
+        for (int i = 0; i + 2 < data.length; i++)
+            if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1) { starts.add(new int[]{i > 0 && data[i - 1] == 0 ? i - 1 : i, i + 3}); i += 2; }
+        byte[][] out = new byte[starts.size()][];
+        for (int k = 0; k < starts.size(); k++) {
+            int from = starts.get(k)[1], to = k + 1 < starts.size() ? starts.get(k + 1)[0] : data.length;
+            byte[] n = new byte[4 + to - from];
+            n[3] = 1;
+            System.arraycopy(data, from, n, 4, to - from);
+            out[k] = n;
+        }
+        return out;
+    }
+
     /** A keyframe with the codec configuration (SPS + PPS) in front, as the goggles' decoder needs it; other
      *  access units, and keyframes that already carry an SPS, come back unchanged. */
     public static byte[] withConfig(byte[] au, byte[] config) {

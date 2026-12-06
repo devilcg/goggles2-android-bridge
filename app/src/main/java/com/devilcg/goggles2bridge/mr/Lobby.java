@@ -27,6 +27,7 @@ public final class Lobby {
         public float raceTime, progT, total = Float.NaN, best = Float.NaN;   // seconds
         public final float[] pos = new float[3];
         public boolean tracking, ready;
+        public int channel;                          // analog VTX channel (Vtx code), 0 = not said
         public double heard;                         // local time of the last packet
         public double posT;
 
@@ -79,6 +80,7 @@ public final class Lobby {
         b.putFloat(me.raceTime).putFloat(me.progT).putFloat(me.total).putFloat(me.best);
         b.putFloat(me.pos[0]).putFloat(me.pos[1]).putFloat(me.pos[2]);
         b.put((byte) ((me.tracking ? 1 : 0) | (me.ready ? 2 : 0)));
+        b.put((byte) me.channel);
         return java.util.Arrays.copyOf(b.array(), b.position());
     }
 
@@ -125,6 +127,7 @@ public final class Lobby {
             int f = b.get();
             p.tracking = (f & 1) != 0;
             p.ready = (f & 2) != 0;
+            p.channel = b.hasRemaining() ? b.get() : 0;          // older phones do not send it
             p.heard = now;
             if (p.tracking) p.posT = now;
             return 0;
@@ -179,6 +182,27 @@ public final class Lobby {
     }
 
     public synchronized long startWallMs() { return startWallMs; }
+
+    // ---------------------------------------------------------------- video channels
+
+    /** Everyone heard (this phone first) with the channel each should fly on: a plan the same on every phone. */
+    public synchronized List<Pilot> channelPlan(double now, int[] out) {
+        List<Pilot> all = new ArrayList<>();
+        all.add(me);
+        all.addAll(heard(now));
+        int[] ids = new int[all.size()], cur = new int[all.size()];
+        for (int i = 0; i < ids.length; i++) { ids[i] = all.get(i).id; cur[i] = all.get(i).channel; }
+        int[] plan = Vtx.plan(ids, cur);
+        System.arraycopy(plan, 0, out, 0, Math.min(out.length, plan.length));
+        return all;
+    }
+
+    /** Pilots heard on a channel that spoils this phone's (same or within 25 MHz). */
+    public synchronized List<Pilot> clashes(double now) {
+        List<Pilot> l = new ArrayList<>();
+        for (Pilot p : heard(now)) if (Vtx.clash(p.channel, me.channel)) l.add(p);
+        return l;
+    }
 
     // ---------------------------------------------------------------- standings
 

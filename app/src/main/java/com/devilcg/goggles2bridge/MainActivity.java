@@ -46,6 +46,7 @@ import com.devilcg.goggles2bridge.mr.CourseLoader;
 import com.devilcg.goggles2bridge.mr.MarkerMap;
 import com.devilcg.goggles2bridge.mr.MrSession;
 import com.devilcg.goggles2bridge.mr.Records;
+import com.devilcg.goggles2bridge.mr.Vtx;
 import com.devilcg.goggles2bridge.mr.TelemetryLink;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -84,6 +85,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     private Step sourceStep, gogglesStep;
     private MrScreen mrScreen;
+    private VideoCard videoCard;
+    private volatile Dvr dvr;
+
+    Dvr dvr() { return dvr; }
     private String mrCourse;            // null: MR gates off
     private int mrLaps;                 // 0: practice, else a race of that many laps
     private int lens;
@@ -165,6 +170,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
         col.addView(sourceStep.view, gap(20));
         col.addView(mrScreen.card(), gap(12));
         col.addView(gogglesStep.view, gap(12));
+        videoCard = new VideoCard(this);
+        col.addView(videoCard.build(), gap(12));
         showMr();
 
         hint = label(T.s("Phone → USB-C hub → receiver and goggles (goggles with a USB-A to USB-C cable).", "폰 → USB-C 허브 → 수신기와 고글 (고글은 USB-A to USB-C 케이블로)."), 13, MUTED);
@@ -1096,7 +1103,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     /** Joins the other pilots on this Wi-Fi (same course and mode): their drones in view, standings, a shared start. */
     void joinMulti(MrSession ms) {
         holdMulticast();
-        if (ms.startMulti(pilotId(), pilotName())) {
+        if (ms.startMulti(pilotId(), pilotName(), Vtx.code(prefs.getString("vtx", "")))) {
             prefs.edit().putBoolean("mrMulti", true).apply();
             say("Racing together as " + pilotName() + ".");
         } else {
@@ -1148,7 +1155,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
                     String n = e.getText().toString().trim();
                     if (n.isEmpty()) return;
                     prefs.edit().putString("pilotName", n).apply();
-                    if (ms != null && ms.lobby() != null) { ms.stopMulti(); ms.startMulti(pilotId(), n); }
+                    if (ms != null && ms.lobby() != null) { ms.stopMulti(); ms.startMulti(pilotId(), n, Vtx.code(prefs.getString("vtx", ""))); }
                     if (after != null) after.run();
                 })
                 .setNegativeButton(T.s("Cancel", "취소"), null)
@@ -1322,6 +1329,18 @@ public class MainActivity extends Activity implements Bridge.Listener {
             // Fold4 cameras at 1080p: P-frames of 59-72 KB at 6-5 Mbps, settled at 2.5 Mbps / QP 46
             bridge = new Bridge(link, hd720 ? 1280 : 1920, hd720 ? 720 : 1080, FPS,
                     phoneCam && !hd720 ? 3 : 0, this::newSource, this);
+            final int vw = hd720 ? 1280 : 1920, vh = hd720 ? 720 : 1080;
+            dvr = new Dvr(this, vw, vh, new Dvr.Listener() {
+                @Override public void saved(String name, double seconds) {
+                    say(String.format(Locale.US, "DVR: saved %s (%.0f s) in Movies/AERORUSH.", name, seconds));
+                    videoCard.saved(name, seconds);
+                }
+                @Override public void failed(String why) {
+                    tell("Recording stopped: " + why, "녹화가 멈췄어요: " + why);
+                }
+            });
+            bridge.dvr = dvr;
+            if (prefs.getBoolean("autoRec", false)) dvr.start();
             bridge.start();
             gogglesStep.set(Step.BUSY, T.s("Goggles", "고글"), T.s("Waiting for Virtual Flight on the goggles…", "고글의 Virtual Flight를 기다리는 중…"));
             clearMetrics();
@@ -1357,6 +1376,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     }
 
     @Override public void metrics(Bridge.Metrics m) {
+        videoCard.pipelineMs = m.pipelineMs;
         gogglesStep.set(Step.OK, T.s("Live", "송출 중"), String.format(Locale.US, T.s("%.0f fps · %.1f Mbps · %dx%d · tap to stop", "%.0f fps · %.1f Mbps · %dx%d · 탭하면 멈춰요"),
                 m.fps, m.mbps, m.width, m.height));
         runOnUiThread(() -> {
@@ -1381,6 +1401,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
         say(why);
         runOnUiThread(() -> {
             bridge = null;
+            Dvr d = dvr;
+            dvr = null;
+            if (d != null) d.stop();
+            videoCard.refresh();
             if (mrSession != null) mrSession.release();
             releaseMulticast();
             mrSession = null;
