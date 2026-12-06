@@ -57,6 +57,9 @@ public final class Game {
         public final double timeLeft;             // arcade: seconds left (NaN before the start)
         public final int arcadeBest, arcadeRank;
         public final List<Burst> bursts;
+        public final double hitAge;               // seconds since an obstacle was touched (large: none lately)
+        public final int hits;                    // obstacles touched in this run
+        public final double obstacleT;            // the game clock, for drawing the moving obstacles
 
         Snapshot(Game g, double now, boolean[] passed, int done) {
             this.pose = g.status == Status.LOST ? null : g.predicted(now);
@@ -105,6 +108,9 @@ public final class Game {
             List<Burst> bl = new ArrayList<>();
             for (Burst b : g.bursts) if (now - b.t < 0.7) bl.add(b);
             this.bursts = bl;
+            this.hitAge = now - g.hitT;
+            this.hits = g.hits;
+            this.obstacleT = now;
         }
 
         /** HUD lines for a plain text display (tests, logs). */
@@ -123,7 +129,7 @@ public final class Game {
     public enum Music { OFF, ON, FAST }
 
     /** Sounds the game asks for, in order (drained by the player). */
-    public enum Sound { COUNT, GO, GATE, LAP, BEST, RECORD, FINAL, FINISH, FALSE_START, COIN, PERFECT, TICK, TIMEUP }
+    public enum Sound { COUNT, GO, GATE, LAP, BEST, RECORD, FINAL, FINISH, FALSE_START, COIN, PERFECT, TICK, TIMEUP, HIT, STAR }
 
     /** A gate passed this moment: a neon ring bursts out of it (gold when perfect). */
     public static final class Burst {
@@ -136,7 +142,7 @@ public final class Game {
     }
 
     static final double COMBO_S = 4.5, ARCADE_START_S = 20, ARCADE_GATE_S = 3, ARCADE_PERFECT_S = 4, ARCADE_MAX_S = 30;
-    static final double PERFECT = 0.35, COIN_R = 0.2;
+    static final double PERFECT = 0.35, COIN_R = 0.2, HIT_PENALTY_S = 2, HIT_COOLDOWN_S = 1;
 
     /** Race progress for the standings: gates passed since GO (start included), at what race time, and whether the
      *  drone holds at the start ready for a shared countdown. */
@@ -150,12 +156,14 @@ public final class Game {
     private final Course course;
     private final Records records;
     private final boolean arcade;
-    private final double[][] coins;
+    private double[][] coins;
     private boolean[] coinTaken;
     private double[] lastCam;
     private int score, combo, coinsTotal, coinsLap, arcadeRank, lastTick;
     private double lastGateT = -1e9, popT = -1e9, deadline;
     private String pop;
+    private double hitT = -1e9;
+    private int hits;
     private final List<Burst> bursts = new ArrayList<>();
     private volatile boolean holdStart;          // racing others: wait for the shared GO
     private int progress;
@@ -317,6 +325,7 @@ public final class Game {
             record(cam, now - lapStart);
             collectCoins(cam, now);
         }
+        touchObstacles(cam, now);
         lastCam = cam.clone();
         int target = nextGate();
         if (!hit[target]) return;
@@ -417,11 +426,22 @@ public final class Game {
 
     public double[][] coins() { return coins; }
 
+    /** Gates were added while flying: new coins along the new line, the lap starts over. */
+    public synchronized void courseChanged() {
+        coins = placeCoins(course);
+        coinTaken = new boolean[coins.length];
+        coinsLap = 0;
+        started = false;
+        lap = 0;
+        trailN = 0;
+    }
+
     /** A new practice lap run, race or arcade run starts at the start gate. */
     private void startRun(double now) {
         coinTaken = new boolean[coins.length];
         coinsLap = 0;
         combo = 0;
+        hits = 0;
         if (arcade || phase == Phase.RACING) { score = 0; coinsTotal = 0; }
         if (arcade) { deadline = now + ARCADE_START_S; lastTick = 0; arcadeRank = 0; }
     }
@@ -439,6 +459,26 @@ public final class Game {
             coinsTotal++;
             score += 10;
             sound(Sound.COIN);
+        }
+    }
+
+    /** An obstacle touched: 2 s on the clock (lap, race; off the arcade time), the combo gone, a few points off. */
+    private void touchObstacles(double[] cam, double now) {
+        for (Obstacle o : course.obstacles()) {
+            boolean t = o.touches(cam, now);                    // every call: the laser follows the crossing side
+            if (!t || now - o.lastHit < HIT_COOLDOWN_S) continue;
+            o.lastHit = now;
+            hitT = now;
+            sound(Sound.HIT);
+            combo = 0;
+            if (!started) continue;                              // free flying before the start: only the bump
+            hits++;
+            score = Math.max(0, score - 50);
+            lapStart -= HIT_PENALTY_S;
+            if (phase == Phase.RACING) goTime -= HIT_PENALTY_S;
+            if (arcade) deadline -= HIT_PENALTY_S;
+            pop = "HIT +2s";
+            popT = now;
         }
     }
 

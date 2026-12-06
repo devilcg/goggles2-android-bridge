@@ -179,6 +179,18 @@ public final class Chiptune {
                 note(o, ms(0.78), ms(0.7), hz(53), 0, 0.3, 2);
                 note(o, ms(0.78), ms(0.7), hz(41), 2, 0.35, 2);
                 break;
+            case HIT:                                           // a crunchy thud
+                o = new float[ms(0.45)];
+                note(o, 0, ms(0.25), 9000, 3, 0.35, 14);
+                note(o, 0, ms(0.3), hz(36), 0, 0.4, 8);
+                note(o, ms(0.05), ms(0.3), hz(31), 2, 0.4, 6);
+                break;
+            case STAR:                                          // sparkling rise for a new star
+                o = new float[ms(1.1)];
+                for (int i = 0; i < 6; i++) note(o, ms(i * 0.06), ms(0.1), hz(84 + i * 3), 1, 0.2, 6);
+                note(o, ms(0.38), ms(0.6), hz(103), 0, 0.18, 3);
+                note(o, ms(0.38), ms(0.6), hz(96), 1, 0.14, 3);
+                break;
             default:                                            // FALSE_START: low buzz
                 o = new float[ms(0.7)];
                 note(o, 0, ms(0.6), hz(40), 0, 0.35, 1);

@@ -19,7 +19,7 @@ public final class CourseEditorView extends View {
     public interface Listener { void changed(); }
 
     public final CourseDraft draft;
-    public int selGate = -1, selMarker = -1;
+    public int selGate = -1, selMarker = -1, selObstacle = -1;
     public boolean adding;
     public String addType = "ring";
     private Listener listener;
@@ -86,6 +86,8 @@ public final class CourseEditorView extends View {
 
     static int colour(String type) {
         switch (type) {
+            case "bar": case "laser": return 0xFFFF3A4C;
+            case "wall": return 0xFFFF9A1F;
             case "ring": return 0xFFFF3DA8;
             case "small": return 0xFFFFFFFF;
             case "cube": return 0xFF00E5FF;
@@ -148,6 +150,50 @@ public final class CourseEditorView extends View {
                 c.drawText("wall " + m.id, x, y - 8 * density, text);
             }
         }
+        // obstacles: red, at rest (the bar shows its sweep)
+        for (int i = 0; i < draft.obstacles.size(); i++) {
+            CourseDraft.O o = draft.obstacles.get(i);
+            Obstacle ob = new Obstacle(o.spec());
+            float x = sx(o.x), y = sy(o.y);
+            boolean sel = i == selObstacle;
+            if (sel) {
+                fill.setColor(0x40FF7A00);
+                c.drawCircle(x, y, (float) Math.max(24 * density, ob.size * scale * 0.7), fill);
+            }
+            double ux = ob.u[0], uy = ob.u[1], half = ob.size / 2;
+            line.setColor(0xFFFF3A4C);
+            if ("bar".equals(o.type)) {
+                line.setStrokeWidth(1.5f * density);
+                line.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * density, 5 * density}, 0));
+                c.drawCircle(x, y, (float) (half * scale), line);
+                line.setPathEffect(null);
+                line.setStrokeWidth(6 * density);
+                c.drawLine(sx(o.x - ux * half), sy(o.y - uy * half), sx(o.x + ux * half), sy(o.y + uy * half), line);
+                fill.setColor(0xFFFF3A4C);
+                c.drawCircle(x, y, 5 * density, fill);
+            } else if ("wall".equals(o.type)) {
+                line.setColor(0xFFFF9A1F);
+                line.setStrokeWidth(9 * density);
+                c.drawLine(sx(o.x - ux * half), sy(o.y - uy * half), sx(o.x + ux * half), sy(o.y + uy * half), line);
+                line.setColor(0xFF1A1A1A);
+                line.setStrokeWidth(3 * density);
+                line.setPathEffect(new android.graphics.DashPathEffect(new float[]{5 * density, 5 * density}, 0));
+                c.drawLine(sx(o.x - ux * half), sy(o.y - uy * half), sx(o.x + ux * half), sy(o.y + uy * half), line);
+                line.setPathEffect(null);
+            } else {
+                line.setStrokeWidth(2.5f * density);
+                line.setPathEffect(new android.graphics.DashPathEffect(new float[]{4 * density, 3 * density}, 0));
+                c.drawLine(sx(o.x - ux * half), sy(o.y - uy * half), sx(o.x + ux * half), sy(o.y + uy * half), line);
+                line.setPathEffect(null);
+                fill.setColor(0xFF555560);
+                c.drawCircle(sx(o.x - ux * half), sy(o.y - uy * half), 4.5f * density, fill);
+                c.drawCircle(sx(o.x + ux * half), sy(o.y + uy * half), 4.5f * density, fill);
+            }
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setTextSize(10 * density);
+            text.setColor(0xFFFF8090);
+            c.drawText("⚠", x, y - 10 * density, text);
+        }
         // gates in order
         for (int i = 0; i < draft.gates.size(); i++) {
             CourseDraft.G g = draft.gates.get(i);
@@ -208,6 +254,8 @@ public final class CourseEditorView extends View {
 
     static String label(String type) {
         boolean ko = "ko".equals(java.util.Locale.getDefault().getLanguage());
+        for (int i = 0; i < Obstacle.TYPES.length; i++)
+            if (Obstacle.TYPES[i].equals(type)) return ko ? Obstacle.LABELS_KO[i] : Obstacle.LABELS[i];
         for (int i = 0; i < CourseDraft.TYPES.length; i++)
             if (CourseDraft.TYPES[i].equals(type)) return ko ? CourseDraft.TYPE_LABELS_KO[i] : CourseDraft.TYPE_LABELS[i];
         return type;
@@ -247,6 +295,17 @@ public final class CourseEditorView extends View {
         return best;
     }
 
+    private int hitObstacle(float px, float py) {
+        int best = -1;
+        double bd = 26 * density;
+        for (int i = 0; i < draft.obstacles.size(); i++) {
+            CourseDraft.O o = draft.obstacles.get(i);
+            double d = Math.hypot(sx(o.x) - px, sy(o.y) - py);
+            if (d < bd) { bd = d; best = i; }
+        }
+        return best;
+    }
+
     private static double snap(double v) { return Math.round(v * 20) / 20.0; }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
@@ -257,8 +316,8 @@ public final class CourseEditorView extends View {
                 downX = lastX = x; downY = lastY = y;
                 moved = false;
                 multi = false;
-                int g = hitGate(x, y), m = g < 0 ? hitMarker(x, y) : -1;
-                dragItem = (g >= 0 && g == selGate) || (m >= 0 && m == selMarker);
+                int g = hitGate(x, y), m = g < 0 ? hitMarker(x, y) : -1, ob = g < 0 && m < 0 ? hitObstacle(x, y) : -1;
+                dragItem = (g >= 0 && g == selGate) || (m >= 0 && m == selMarker) || (ob >= 0 && ob == selObstacle);
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
                 multi = true;
@@ -270,6 +329,10 @@ public final class CourseEditorView extends View {
                 if (dragItem && selGate >= 0) {
                     CourseDraft.G gg = draft.gates.get(selGate);
                     gg.x = snap(wx(x)); gg.y = snap(wy(y));
+                    changed();
+                } else if (dragItem && selObstacle >= 0) {
+                    CourseDraft.O oo = draft.obstacles.get(selObstacle);
+                    oo.x = snap(wx(x)); oo.y = snap(wy(y));
                     changed();
                 } else if (dragItem && selMarker >= 0) {
                     CourseDraft.M mm = draft.markers.get(selMarker);
@@ -293,14 +356,22 @@ public final class CourseEditorView extends View {
     private void tap(float x, float y) {
         int g = hitGate(x, y);
         int m = g < 0 ? hitMarker(x, y) : -1;
-        if (g >= 0) { selGate = g; selMarker = -1; adding = false; }
-        else if (m >= 0) { selMarker = m; selGate = -1; adding = false; }
-        else if (adding) {
+        int ob = g < 0 && m < 0 ? hitObstacle(x, y) : -1;
+        if (g >= 0) { selGate = g; selMarker = -1; selObstacle = -1; adding = false; }
+        else if (m >= 0) { selMarker = m; selGate = -1; selObstacle = -1; adding = false; }
+        else if (ob >= 0) { selObstacle = ob; selGate = -1; selMarker = -1; adding = false; }
+        else if (adding && CourseDraft.isObstacle(addType)) {
+            draft.addObstacle(addType, snap(wx(x)), snap(wy(y)));
+            selObstacle = draft.obstacles.size() - 1;
+            selGate = -1;
+            selMarker = -1;
+        } else if (adding) {
+            selObstacle = -1;
             int after = selGate >= 0 ? selGate : draft.gates.size() - 1;
             draft.addGate(addType, snap(wx(x)), snap(wy(y)), after);
             selGate = Math.min(after + 1, draft.gates.size() - 1);
             selMarker = -1;
-        } else { selGate = -1; selMarker = -1; }
+        } else { selGate = -1; selMarker = -1; selObstacle = -1; }
         changed();
     }
 }
