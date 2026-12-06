@@ -7,7 +7,9 @@ video and sends it into **stock (not rooted) DJI Goggles 2** over USB, through t
 **More › DJI Virtual Flight** mode. No computer. **Goggles Integra** uses the same Virtual Flight route and should
 work the same way (not yet tested). Goggles 3 is not supported.
 
-## New (v0.17.0)
+## New (v0.17.0) — core video features
+
+Features of the **bridge app itself**, with or without the MR gates: the main screen's **"Recording & picture"** card.
 
 - **📹 Phone DVR**: records **exactly what the goggles get** (MR gates and OSD included) as MP4 in the phone's gallery
   (**Movies/AERORUSH**): **● REC** on the main screen's **"Recording & picture"** card, or **every flight
@@ -22,7 +24,7 @@ work the same way (not yet tested). Goggles 3 is not supported.
 - **⏱ Latency**: the phone's part (picture in → goggles USB) shown live while sending; a full-screen clock and a photo
   guide measure the whole glass-to-glass delay.
 
-Also **[MR gates](#mr-gates-bangguseok-drone-ar-app-version)**: virtual race gates on printed markers — course
+MR gates features, separately: **[MR gates](#mr-gates-bangguseok-drone-ar-app-version)**: virtual race gates on printed markers — course
 editor, marker map measuring, marker printing, coins / PERFECT / combos, time attack, ghost, chiptune sound,
 leaderboards, Wi-Fi races, course sharing, drone attitude over ELRS, English / Korean screens.
 
@@ -86,6 +88,7 @@ What to buy: [Shopping list](#shopping-list-analog-receiver-setup).
 | 2 | Phone camera into the goggles (back or front, Camera2 straight into the encoder); measure delay | **works** on the Fold4: back and front camera at 30 fps (the cameras' 1080p limit); **1280x720 is shown by the goggles** and has no blocks when the phone is shaken (1080p did); delay too small to notice by eye, not yet measured |
 | 3 | Analog 5.8 GHz UVC receiver into the goggles: userspace UVC driver ([AndroidUSBCamera](https://github.com/jiangdongguo/AndroidUSBCamera) libuvc, Apache-2.0), picture fitted into 1280x720 with OpenGL; also Camera2 external cameras on phones that offer them | code written, waiting for a receiver |
 | 4 | **MR gates**: virtual gate kit on ArUco markers (ring, cube, double, flag, LED), racing line, lap times, game-style OSD and minimap (OpenCV) | code written, not yet flown |
+| 5 | **Video features**: phone DVR (MP4 of what the goggles show), NO SIGNAL snow, picture shape (4:3 / 16:9), latency meter, VTX channel plan | code written (v0.17.0), not yet tried |
 
 The protocol core (packets, checksums, video packets, session, 56 KB frame guard) is plain Java and is checked
 **byte for byte against goggles-bridge** (`app/src/test`). On the Fold4 the USB link, handshake and
