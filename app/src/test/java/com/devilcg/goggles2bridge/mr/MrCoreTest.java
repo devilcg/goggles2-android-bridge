@@ -298,6 +298,79 @@ public class MrCoreTest {
         assertTrue(p[0] < 400 * 0.5 + 360);
     }
 
+    @Test public void crsfFramesDecodeWithResyncAndCrc() {
+        final double[] got = new double[4];
+        Crsf c = new Crsf((p, r, y, t) -> { got[0] = p; got[1] = r; got[2] = y; got[3] = t; });
+        byte[] att = Crsf.encode(0xEA, Crsf.ATTITUDE, new byte[]{(byte) 0x0F, (byte) 0xA0, (byte) 0xF0, (byte) 0x60, 0x00, 0x64});
+        byte[] bat = Crsf.encode(0xEA, Crsf.BATTERY, new byte[]{0x00, (byte) 0xA5, 0x00, 0x0C, 0, 0, 0x10, 77});
+        byte[] link = Crsf.encode(0xEA, Crsf.LINK_STATS, new byte[]{60, 62, 98, 9, 0, 4, 3, 70, 99, 8});
+        byte[] junk = {0x55, 0x12, (byte) 0xEA};          // noise, then a false start
+        byte[] all = new byte[junk.length + att.length + bat.length + link.length];
+        int o = 0;
+        for (byte[] b : new byte[][]{junk, att, bat, link}) { System.arraycopy(b, 0, all, o, b.length); o += b.length; }
+        for (int i = 0; i < all.length; i += 5) c.feed(all, i, Math.min(5, all.length - i), 1.5);   // in pieces
+        assertEquals(0.4, c.state.pitch, 1e-9);
+        assertEquals(-0.4, c.state.roll, 1e-9);
+        assertEquals(0.01, c.state.yaw, 1e-9);
+        assertEquals(0.4, got[0], 1e-9);
+        assertEquals(16.5, c.state.voltage, 1e-9);
+        assertEquals(77, c.state.remaining);
+        assertEquals(98, c.state.linkQuality);
+        assertEquals(-60, c.state.rssiDbm);
+        att[att.length - 1] ^= 1;                         // a broken CRC is dropped
+        c.feed(att, 0, att.length, 2);
+        assertEquals(1, c.badCrc);
+    }
+
+    @Test public void attitudeFusionLearnsSignsMountAndYaw() {
+        java.util.Random rnd = new java.util.Random(3);
+        double tilt = 27, psi = Math.toRadians(40);
+        double[] F = {0, 1, 0, 1, 0, 0, 0, 0, -1};
+        AttitudeFusion f = new AttitudeFusion();
+        for (int i = 0; i < 80; i++) {
+            double p = (rnd.nextDouble() - 0.5) * 1.2, r = (rnd.nextDouble() - 0.5) * 1.4, y = rnd.nextDouble() * 6;
+            // this firmware: pitch sign flipped
+            double[] B = V.mm(AttitudeFusion.rotZ(y), V.mm(AttitudeFusion.rotY(-p), AttitudeFusion.rotX(r)));
+            double[] C = V.mm(AttitudeFusion.rotZ(psi + i * 0.002), V.mm(F, V.mm(B, AttitudeFusion.mount(tilt))));   // slow yaw drift
+            f.observe(V.tr(C), p, r, y);
+        }
+        assertTrue(f.ready());
+        assertEquals(tilt, f.tiltDeg(), 1.5);
+        double p = 0.3, r = -0.5, y = 2.0;
+        double[] B = V.mm(AttitudeFusion.rotZ(y), V.mm(AttitudeFusion.rotY(-p), AttitudeFusion.rotX(r)));
+        double[] Ctrue = V.mm(AttitudeFusion.rotZ(psi + 80 * 0.002), V.mm(F, V.mm(B, AttitudeFusion.mount(tilt))));
+        double[] R = f.cameraR(p, r, y);
+        double errDeg = Math.toDegrees(V.norm(V.rotvec(V.mm(R, Ctrue))));
+        assertTrue("error " + errDeg, errDeg < 2.5);
+    }
+
+    @Test public void attitudeKeepsTheGatesTurningWithoutMarkers() {
+        Course c = room();
+        Game game = new Game(c, 0);
+        double[] F = {0, 1, 0, 1, 0, 0, 0, 0, -1};
+        double t = 0;
+        java.util.Random rnd = new java.util.Random(5);
+        for (int i = 0; i < 60; i++) {                                     // markers and attitude together
+            t += 1 / 30.0;
+            double p = (rnd.nextDouble() - 0.5), r = (rnd.nextDouble() - 0.5), y = rnd.nextDouble() * 6;
+            double[] B = V.mm(AttitudeFusion.rotZ(y), V.mm(AttitudeFusion.rotY(p), AttitudeFusion.rotX(r)));
+            double[] C = V.mm(F, V.mm(B, AttitudeFusion.mount(20)));
+            double[] R = V.tr(C);
+            game.attitude(p, r, y, t);
+            game.update(new Pose(R, V.mul(V.mv(R, new double[]{0.7, -1, 0.5}), -1)), new int[]{0}, t + 1e-6);
+        }
+        assertTrue(game.gyroReady());
+        t += 0.1;
+        game.update(null, null, t);                                        // markers gone
+        double p = 0.2, r = 0.1, y = 1.0;
+        game.attitude(p, r, y, t);
+        Game.Snapshot s = game.snapshot(t);
+        assertTrue(s.gyro);
+        double[] B = V.mm(AttitudeFusion.rotZ(y), V.mm(AttitudeFusion.rotY(p), AttitudeFusion.rotX(r)));
+        double[] Ctrue = V.mm(F, V.mm(B, AttitudeFusion.mount(20)));
+        assertTrue(Math.toDegrees(V.norm(V.rotvec(V.mm(s.pose.R, Ctrue)))) < 3);
+    }
+
     private static int count(boolean[] b) {
         int n = 0;
         for (boolean x : b) if (x) n++;

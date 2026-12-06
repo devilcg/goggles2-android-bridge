@@ -42,6 +42,7 @@ import android.widget.TextView;
 import com.devilcg.goggles2bridge.mr.Course;
 import com.devilcg.goggles2bridge.mr.CourseLoader;
 import com.devilcg.goggles2bridge.mr.MrSession;
+import com.devilcg.goggles2bridge.mr.TelemetryLink;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -101,7 +102,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
             UsbDevice d = i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
             if (ACTION_PERMISSION.equals(a)) {
                 boolean ok = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && d != null;
-                if (d != null && d.getVendorId() == GogglesLink.VENDOR_ID) {
+                if (TelemetryLink.isRadio(d)) {
+                    if (ok) startTelemetry(d);
+                    else say("USB permission for the radio was not given: MR gates without its telemetry.");
+                } else if (d != null && d.getVendorId() == GogglesLink.VENDOR_ID) {
                     if (ok) begin(d);
                     else { say("USB permission for the goggles was not given."); gogglesStep.set(Step.IDLE, "Goggles", "USB permission not given. Tap to try again."); }
                 } else {
@@ -109,7 +113,11 @@ public class MainActivity extends Activity implements Bridge.Listener {
                     else { say("USB permission for the receiver was not given."); sourceStep.set(Step.ERROR, "Video source", "USB permission not given. Tap to try again."); }
                 }
             } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(a) && d != null) {
-                if (d.getVendorId() == GogglesLink.VENDOR_ID && bridge != null) {
+                MrSession ms = mrSession;
+                if (ms != null && ms.telemetry() != null && d.getDeviceName().equals(ms.telemetry().device().getDeviceName())) {
+                    ms.stopTelemetry();
+                    say("Radio unplugged: MR gates go on with the markers alone.");
+                } else if (d.getVendorId() == GogglesLink.VENDOR_ID && bridge != null) {
                     say("Goggles unplugged.");
                     bridge.stop();
                 } else if (receiverDevice != null && d.getDeviceName().equals(receiverDevice.getDeviceName())) {
@@ -120,6 +128,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
                         sourceStep.set(Step.IDLE, "Video source", "Receiver unplugged. Tap to connect.");
                     }
                 }
+            } else if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(a) && TelemetryLink.isRadio(d)) {
+                if (mrSession != null) connectRadio();
             } else if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(a) && d != null && bridge == null
                     && d.getVendorId() != GogglesLink.VENDOR_ID && UvcSource.find(usb) != null && picture == AUTO) {
                 say("USB video device plugged in: " + UvcSource.name(d));
@@ -634,6 +644,26 @@ public class MainActivity extends Activity implements Bridge.Listener {
                 c.markerList().size(), c.markerList().size() == 1 ? "" : "s", size * 100);
     }
 
+    // ---------------------------------------------------------------- radio telemetry (MR gates)
+
+    /** An EdgeTX radio on USB (Serial VCP, Telemetry Mirror) gives the drone's attitude: the gates turn with the drone
+     *  even without markers in view. Optional: without it the markers alone steer the gates. */
+    private void connectRadio() {
+        if (mrSession == null) return;
+        UsbDevice r = TelemetryLink.find(usb);
+        if (r == null) return;
+        if (usb.hasPermission(r)) startTelemetry(r);
+        else askUsb(r);
+    }
+
+    private void startTelemetry(UsbDevice d) {
+        MrSession ms = mrSession;
+        if (ms == null) return;
+        TelemetryLink l = new TelemetryLink(usb, d, ms.crsf);
+        if (ms.startTelemetry(l)) say("Radio telemetry: " + l.name() + ". The gates follow the drone's attitude once it matches the markers.");
+        else say("Could not open the radio's USB serial port (" + l.name() + ").");
+    }
+
     /** Saved lens calibration per video source (receiver, USB camera, phone cameras). */
     private String calibKey() { return "calib_" + kind.name(); }
 
@@ -716,6 +746,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
                         showMr();
                     }));
                     say("MR gates on: " + mrCourse + (mrLaps > 0 ? ", race of " + mrLaps + " laps." : ", practice."));
+                    connectRadio();
                 } catch (Exception e) {
                     say("MR gates off: could not read course " + mrCourse + " (" + e.getMessage() + ").");
                 }
@@ -782,6 +813,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         say(why);
         runOnUiThread(() -> {
             bridge = null;
+            if (mrSession != null) mrSession.stopTelemetry();
             mrSession = null;
             lockPickers(false);
             showMr();

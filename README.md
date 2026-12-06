@@ -166,6 +166,14 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
   the camera from many angles, distances and out to the picture edges: the goggles count 0/15, then **LENS
   CALIBRATED**. Saved per video source (same calib.json format as the PC tool `tools/calibrate.py`) and used from then
   on. Before that the field of view is used (phone camera 70°, receiver 110°; **MR lens** in the developer panel ⚙).
+- **Drone attitude (ELRS / Crossfire + EdgeTX radio)**: plug the radio into the same USB hub and the app reads the
+  attitude (gyro) the flight controller sends, so the gates turn with the drone even with no marker in view. While
+  markers are seen it learns the camera uptilt, the flight controller's axis signs and its yaw drift; when they match,
+  the OSD shows a green **GYRO**. Link quality (LQ) and battery voltage show in the OSD too.
+  - EdgeTX: **SYS → Hardware → USB-VCP = Telemetry Mirror** (2.8 or later); pick **USB Serial (VCP)** when plugging in
+  - ExpressLRS: telemetry ratio **1:4 to 1:8** (the default 1:64 sends the attitude only a few times a second);
+    Betaflight as it comes (telemetry on)
+  - Wiring: phone USB-C → hub → goggles, receiver, radio
 - **Tracking while flying**: when the markers drop out for a moment (blur, out of view) the pose carries on at its
   last speed and turn for up to 0.5 s, and gates flown through meanwhile still count. Each frame is also drawn with the
   pose moved forward to that frame's moment, so gates lag less. The detector is tuned for small, blurred, noisy
