@@ -166,6 +166,9 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
   the camera from many angles, distances and out to the picture edges: the goggles count 0/15, then **LENS
   CALIBRATED**. Saved per video source (same calib.json format as the PC tool `tools/calibrate.py`) and used from then
   on. Before that the field of view is used (phone camera 70°, receiver 110°; **MR lens** in the developer panel ⚙).
+- **Print markers from the app**: MR screen → 🖨 Print: the course's markers at **true size** to a printer or a PDF,
+  a 10 cm ruler on every page to check the scale, markers bigger than A4 in pieces to cut and tape (20 cm = two A4
+  pages). The lens calibration board prints from there too. Works for your own ★ courses.
 - **MR screen (English / Korean)**: the MR card on the main screen has an on/off switch and a minimap of the course;
   tap it for the MR screen: swipe through course cards (long-press to edit, send or delete), modes as chips, edit /
   records / send / receive as tiles, music, effects and the Wi-Fi race as switches. While sending, restart, marker map
