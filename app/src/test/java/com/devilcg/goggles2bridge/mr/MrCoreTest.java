@@ -723,6 +723,30 @@ public class MrCoreTest {
         assertTrue(c[1][2]);
     }
 
+    @Test public void vtxPlanKeepsGoodChannelsAndSpreadsTheRest() {
+        assertEquals(5658, Vtx.mhz(Vtx.code("R1")));
+        assertEquals(5880, Vtx.mhz(Vtx.code("F8")));
+        assertEquals("E5", Vtx.name(Vtx.code("e5")));
+        assertEquals(0, Vtx.code("X9"));
+        assertTrue(Vtx.clash(Vtx.code("R7"), Vtx.code("F8")));                // both 5880
+        assertFalse(Vtx.clash(Vtx.code("R1"), Vtx.code("R2")));
+        // three pilots: one already on R8 keeps it, the others get R1 and R4 by id; same on every phone (any order)
+        int[] p = Vtx.plan(new int[]{30, 10, 20}, new int[]{Vtx.code("R8"), 0, Vtx.code("F3")});
+        assertEquals("R8", Vtx.name(p[0]));
+        assertEquals("R1", Vtx.name(p[1]));
+        assertEquals("R4", Vtx.name(p[2]));
+        int[] q = Vtx.plan(new int[]{20, 30, 10}, new int[]{Vtx.code("F3"), Vtx.code("R8"), 0});
+        assertEquals("R4", Vtx.name(q[0]));
+        assertEquals("R8", Vtx.name(q[1]));
+        assertEquals("R1", Vtx.name(q[2]));
+        // two pilots both on R1: the lower id keeps it
+        int[] r = Vtx.plan(new int[]{5, 9}, new int[]{Vtx.code("R1"), Vtx.code("R1")});
+        assertEquals("R1", Vtx.name(r[0]));
+        assertEquals("R8", Vtx.name(r[1]));
+        assertEquals(6, Vtx.set(6).length);
+        assertEquals(8, Vtx.set(12).length);
+    }
+
     private static int count(boolean[] b) {
         int n = 0;
         for (boolean x : b) if (x) n++;

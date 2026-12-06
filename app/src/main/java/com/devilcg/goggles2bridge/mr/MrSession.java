@@ -74,9 +74,10 @@ public final class MrSession {
     // ---------------------------------------------------------------- racing together (Wi-Fi)
 
     /** Joins the pilots on this Wi-Fi as {@code name}; false if the network port could not be opened. */
-    public boolean startMulti(int id, String name) {
+    public boolean startMulti(int id, String name, int vtxChannel) {
         stopMulti();
         Lobby l = new Lobby(id, name, courseName, raceLaps);
+        l.me.channel = vtxChannel;
         NetLink n = new NetLink(l, () -> {
             double t = now();
             l.fill(game.snapshot(t), game.progress(t));
@@ -97,6 +98,12 @@ public final class MrSession {
         lobby = null;
         game.holdStart(false);
         if (n != null) n.stop();
+    }
+
+    /** This pilot's analog VTX channel (Vtx code), shared with the others. */
+    public void setChannel(int code) {
+        Lobby l = lobby;
+        if (l != null) l.me.channel = code;
     }
 
     /** The lobby while racing together, else null. */

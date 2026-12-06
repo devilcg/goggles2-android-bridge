@@ -15,6 +15,14 @@ import org.junit.Test;
 
 public class CoreTest {
 
+    @Test public void annexBSplitsSpsAndPps() {
+        byte[] cfg = {0, 0, 0, 1, 0x67, 1, 2, 3, 0, 0, 1, 0x68, 9, 8};
+        byte[][] n = AnnexB.split(cfg);
+        assertEquals(2, n.length);
+        assertArrayEquals(new byte[]{0, 0, 0, 1, 0x67, 1, 2, 3}, n[0]);
+        assertArrayEquals(new byte[]{0, 0, 0, 1, 0x68, 9, 8}, n[1]);
+    }
+
     @Test public void controlRequestsMatchGogglesBridge() {
         assertEquals("551304032a1c0000400000000020000000b5b2", Duml.toHex(Duml.heartbeat(0).serialize()));
         assertEquals("550e04662a3c01004000ff002b4b", Duml.toHex(Duml.deviceInfo(1).serialize()));

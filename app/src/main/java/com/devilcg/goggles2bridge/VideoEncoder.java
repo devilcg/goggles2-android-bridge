@@ -22,8 +22,9 @@ final class VideoEncoder {
     final int width, height;
 
     interface Sink {
-        /** One encoded access unit (Annex-B). Called on the encoder's output thread. */
-        void onFrame(byte[] accessUnit, boolean keyframe, long encodedAtMs);
+        /** One encoded access unit (Annex-B), with the time its picture was drawn (System.nanoTime / 1000). Called on
+         *  the encoder's output thread. */
+        void onFrame(byte[] accessUnit, boolean keyframe, long encodedAtMs, long drawnAtUs);
         void onConfig(byte[] spsPps);
         void onError(Exception e);
     }
@@ -130,7 +131,8 @@ final class VideoEncoder {
                     b.position(info.offset);
                     b.get(d);
                     if ((info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) sink.onConfig(d);
-                    else sink.onFrame(d, (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0, SystemClock.elapsedRealtime());
+                    else sink.onFrame(d, (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0, SystemClock.elapsedRealtime(),
+                            info.presentationTimeUs);
                 }
                 codec.releaseOutputBuffer(i, false);
             }

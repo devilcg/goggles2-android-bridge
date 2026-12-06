@@ -26,6 +26,7 @@ final class Bridge implements VideoEncoder.Sink {
     static final class Metrics {
         final int step, steps, width, height;
         final double fps, mbps, slowestWriteMs;
+        double pipelineMs = Double.NaN;      // picture drawn on the phone -> written to the goggles' USB (average)
         final long largestKeyKb, largestPKb, keyframes, dropped, behind;
         Metrics(int step, int steps, int width, int height, double fps, double mbps, long largestKeyKb, long largestPKb,
                 long keyframes, long dropped, long behind, double slowestWriteMs) {
@@ -47,6 +48,11 @@ final class Bridge implements VideoEncoder.Sink {
     private int step;
     private final BlockingQueue<byte[]> incoming = new ArrayBlockingQueue<>(256);
     private final BlockingQueue<byte[]> frames = new ArrayBlockingQueue<>(4);
+    private final java.util.Map<byte[], Long> drawnAt = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+    /** The phone's DVR, fed with the same frames as the goggles (null: off). */
+    volatile Dvr dvr;
+    private double pipeSum;
+    private int pipeN;
     private volatile byte[] config;
     private volatile boolean running;
     private volatile Exception encoderError;
@@ -159,6 +165,7 @@ final class Bridge implements VideoEncoder.Sink {
                     if (!AnnexB.isIdr(au)) continue;           // later frames reference the lost ones
                     behind = false;
                 }
+                Long drawnUs = drawnAt.remove(au);
                 au = AnnexB.withConfig(au, config);
                 FrameGuard.Verdict v = guard.check(au, now());
                 if (v == FrameGuard.Verdict.DROP_OVERSIZE) {
@@ -184,13 +191,21 @@ final class Bridge implements VideoEncoder.Sink {
                 byte[] wire = packetizer.packetize(au, session::reserveSequence, System.currentTimeMillis());
                 link.write(wire);
                 sendMsMax = Math.max(sendMsMax, (now() - t0) * 1000);
+                if (drawnUs != null) {
+                    double ms = (System.nanoTime() / 1000 - drawnUs) / 1000.0;
+                    if (ms > 0 && ms < 1000) { pipeSum += ms; pipeN++; }
+                }
                 sent++;
                 bytes += wire.length;
                 if (now() - lastStats >= 2) {
                     double dt = now() - lastStats;
-                    ui.metrics(new Metrics(step + 1, LADDER.length, width, height, (sent - lastSent) / dt,
+                    Metrics m = new Metrics(step + 1, LADDER.length, width, height, (sent - lastSent) / dt,
                             bytes * 8 / dt / 1e6, largestKey / 1000, largestP / 1000, keyframes,
-                            guard.dropped, behindCount, sendMsMax));
+                            guard.dropped, behindCount, sendMsMax);
+                    if (pipeN > 0) m.pipelineMs = pipeSum / pipeN;
+                    pipeSum = 0;
+                    pipeN = 0;
+                    ui.metrics(m);
                     lastStats = now();
                     lastSent = sent;
                     bytes = 0;
@@ -215,9 +230,17 @@ final class Bridge implements VideoEncoder.Sink {
 
     // ---- VideoEncoder.Sink (encoder output thread) ----
 
-    @Override public void onConfig(byte[] spsPps) { config = spsPps; }
+    @Override public void onConfig(byte[] spsPps) {
+        config = spsPps;
+        Dvr d = dvr;
+        if (d != null) d.config(spsPps);
+    }
 
-    @Override public void onFrame(byte[] au, boolean keyframe, long encodedAtMs) {
+    @Override public void onFrame(byte[] au, boolean keyframe, long encodedAtMs, long drawnAtUs) {
+        Dvr d = dvr;
+        if (d != null) d.frame(au, keyframe, encodedAtMs);
+        if (drawnAt.size() > 16) drawnAt.clear();
+        drawnAt.put(au, drawnAtUs);
         if (!frames.offer(au)) {           // the USB side fell behind: drop the queue, go on from a keyframe
             frames.clear();
             behind = true;
