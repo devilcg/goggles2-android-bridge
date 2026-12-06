@@ -28,6 +28,8 @@ public final class Osd {
         public float[] board;          // anchor above the start gate (x, y)
         public float[] nextLabel;      // anchor above the next gate
         public double[] drone;         // world x, y
+        public double[] ghost;         // the ghost, world x, y
+        public float[] ghostLabel;     // above the ghost in view
         public double heading;         // radians, world (0 = +y)
         public int calibViews = -1;    // lens calibration: views kept, -1 when none runs
         public boolean radio;          // radio telemetry heard
@@ -36,6 +38,7 @@ public final class Osd {
         public float[] calibPoints = new float[0];   // board corners seen (x, y pairs)
     }
 
+    static final int VIOLET = 0xFFC785FF;
     static final int CYAN = 0xFF00E5FF, GREEN = 0xFF2EE59D, ORANGE = 0xFFFF7A00, GOLD = 0xFFFFD166, RED = 0xFFFF5C6C,
             INK = 0xFF14101E, PILL = 0xC80C0E14, EDGE = 0x3CFFFFFF;
 
@@ -233,6 +236,13 @@ public final class Osd {
             c.drawCircle(x, y, r, line);
             plain(String.valueOf(i), x, y + 4, 11, 0xFF0A0C12, Paint.Align.CENTER);
         }
+        if (sc0 != null && sc0.ghost != null) {
+            float x = clamp(mapX(sc0.ghost[0]), mx0 + 14, mx0 + mw - 14), y = clamp(mapY(sc0.ghost[1]), my0 + 14, my0 + mh - 14);
+            fill.setColor(0x66C785FF);
+            c.drawCircle(x, y, 13, fill);
+            fill.setColor(VIOLET);
+            c.drawCircle(x, y, 7, fill);
+        }
         if (sc0 != null && sc0.drone != null) {
             float x = clamp(mapX(sc0.drone[0]), mx0 + 14, mx0 + mw - 14), y = clamp(mapY(sc0.drone[1]), my0 + 14, my0 + mh - 14);
             float fx = (float) Math.sin(sc0.heading), fy = (float) -Math.cos(sc0.heading);   // screen: up = +y world
@@ -267,6 +277,8 @@ public final class Osd {
             fancy(b, x, y + 41, 30, s.raceLaps > 0 && s.lap >= s.raceLaps && s.started ? 0xFFFFEC78 : Color.WHITE,
                     s.raceLaps > 0 && s.lap >= s.raceLaps && s.started ? 0xFFFF9600 : 0xFFD2DCEB, 2, false, Paint.Align.CENTER);
         }
+        if (sc0.ghostLabel != null)
+            plain("GHOST", sc0.ghostLabel[0], sc0.ghostLabel[1], 15, 0xEEE6C8FF, Paint.Align.CENTER);
         if (sc0.nextLabel != null && (s.started || s.next != 0)) {
             fancy("NEXT", sc0.nextLabel[0], sc0.nextLabel[1] - 6, 28, 0xFFA0FAFF, 0xFF00D2F0, 3, false, Paint.Align.CENTER);
         }
@@ -301,17 +313,41 @@ public final class Osd {
             fancy("LAP " + time(s.lapTime), W - 36, y, 26, Color.WHITE, 0xFFDCE4F0, 3.5f, false, Paint.Align.RIGHT);
             y -= 34;
         }
-        if (!Double.isNaN(s.best))
+        if (!Double.isNaN(s.best)) {
             fancy("BEST " + time(s.best), W - 36, y, 26, 0xFFBEFFDC, GREEN, 3.5f, false, Paint.Align.RIGHT);
+            y -= 34;
+        }
+        if (!Double.isNaN(s.courseRecord) && !(s.courseRecord == s.best))
+            fancy("REC " + time(s.courseRecord), W - 36, y, 22, 0xFFEBD7FF, VIOLET, 3f, false, Paint.Align.RIGHT);
     }
 
     /** Race finished: total, every lap (best in green), and when the next countdown comes. */
     private void result(Game.Snapshot s) {
         int n = s.lapTimes.length;
-        float w = 420, h = 200 + n * 40, x0 = W / 2f - w / 2, y0 = 110;
+        int nb = Math.min(5, s.raceBoard.length);
+        float w = 420, h = 236 + n * 40, x0 = W / 2f - 210 - (nb > 0 ? 160 : 0), y0 = 110;
         pill(x0, y0, x0 + w, y0 + h, 26, 0xE00C0E14);
-        fancy("FINISH", W / 2f, y0 + 62, 50, Color.WHITE, 0xFFFFC83C, 5, true, Paint.Align.CENTER);
-        fancy(time(s.raceTime), W / 2f, y0 + 136, 66, 0xFFFFEC78, 0xFFFF9600, 6, true, Paint.Align.CENTER);
+        float cx = x0 + w / 2;
+        fancy("FINISH", cx, y0 + 62, 50, Color.WHITE, 0xFFFFC83C, 5, true, Paint.Align.CENTER);
+        fancy(time(s.raceTime), cx, y0 + 136, 66, 0xFFFFEC78, 0xFFFF9600, 6, true, Paint.Align.CENTER);
+        if (s.raceRank == 1 && s.raceBoard.length > 1)
+            fancy("NEW RECORD!", cx, y0 + h - 18, 26, 0xFFEBD7FF, VIOLET, 3, true, Paint.Align.CENTER);
+        else if (s.raceRank > 0)
+            plain("#" + s.raceRank + " ON THIS COURSE", cx, y0 + h - 22, 18, 0xFFE6C8FF, Paint.Align.CENTER);
+        if (nb > 0) {                                  // the board: best races of this many laps
+            float bx = x0 + w + 20, bw = 300, bh = 86 + nb * 42;
+            pill(bx, y0, bx + bw, y0 + bh, 26, 0xE00C0E14);
+            plain("TOP " + s.raceLaps + "-LAP RACES", bx + bw / 2, y0 + 46, 18, 0xCCFFFFFF, Paint.Align.CENTER);
+            for (int i = 0; i < nb; i++) {
+                float y = y0 + 94 + i * 42;
+                boolean me = i + 1 == s.raceRank;
+                if (me) pill(bx + 14, y - 30, bx + bw - 14, y + 10, 14, 0x55C785FF);
+                fancy(String.valueOf(i + 1), bx + 44, y, 26, i == 0 ? 0xFFFFEC78 : Color.WHITE, i == 0 ? 0xFFFF9600 : 0xFFDCE4F0,
+                        3, false, Paint.Align.CENTER);
+                fancy(time(s.raceBoard[i]), bx + bw - 34, y, 26, me ? 0xFFEBD7FF : Color.WHITE, me ? VIOLET : 0xFFDCE4F0, 3,
+                        false, Paint.Align.RIGHT);
+            }
+        }
         double best = Double.MAX_VALUE;
         for (double v : s.lapTimes) best = Math.min(best, v);
         for (int i = 0; i < n; i++) {
@@ -321,7 +357,7 @@ public final class Osd {
             fancy(time(s.lapTimes[i]), x0 + w - 70, y + 2, 28, b ? 0xFFBEFFDC : Color.WHITE, b ? GREEN : 0xFFDCE4F0, 3, false,
                     Paint.Align.RIGHT);
         }
-        plain(String.format(Locale.US, "NEXT RACE IN %d", (int) Math.ceil(s.resultLeft)), W / 2f, y0 + h + 34, 17, 0xCCFFFFFF,
+        plain(String.format(Locale.US, "NEXT RACE IN %d", (int) Math.ceil(s.resultLeft)), cx, y0 + h + 34, 17, 0xCCFFFFFF,
                 Paint.Align.CENTER);
     }
 
@@ -351,6 +387,9 @@ public final class Osd {
             } else if ("LENS CALIBRATED".equals(s.toast) || "CALIBRATION FAILED".equals(s.toast)) {
                 fancy(s.toast, W / 2f, 90, 44, s.toastGood ? 0xFFBEFFDC : 0xFFFFC8C8, s.toastGood ? GREEN : RED, 4.5f, true,
                         Paint.Align.CENTER);
+            } else if ("COURSE RECORD".equals(s.toast)) {
+                fancy("COURSE RECORD", W / 2f, 70, 40, 0xFFEBD7FF, VIOLET, 4.5f, true, Paint.Align.CENTER);
+                fancy(time(s.last), W / 2f, 140, 64, 0xFFFFEC78, 0xFFFF9600, 6, true, Paint.Align.CENTER);
             } else if ("GO!".equals(s.toast) || "RESTART".equals(s.toast)) {
                 fancy(s.toast, W / 2f, 150, 92, Color.WHITE, 0xFFFFC83C, 7, true, Paint.Align.CENTER);
             } else {

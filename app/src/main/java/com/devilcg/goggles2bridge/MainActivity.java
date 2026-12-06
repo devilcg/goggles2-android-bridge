@@ -42,6 +42,7 @@ import android.widget.TextView;
 import com.devilcg.goggles2bridge.mr.Course;
 import com.devilcg.goggles2bridge.mr.CourseLoader;
 import com.devilcg.goggles2bridge.mr.MrSession;
+import com.devilcg.goggles2bridge.mr.Records;
 import com.devilcg.goggles2bridge.mr.TelemetryLink;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -570,7 +571,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
                 final MrSession ms = mrSession;
                 String[] items = {mrLaps > 0 ? "Restart the race" : "Restart the lap",
                         ms.calibrating() ? "Stop the lens calibration" : "Calibrate the lens (ChArUco board)",
-                        "Forget this source's lens calibration"};
+                        "Forget this source's lens calibration",
+                        "Music: " + (ms.sfx.musicOn ? "on (tap to turn off)" : "off (tap to turn on)"),
+                        "Sound effects: " + (ms.sfx.effectsOn ? "on (tap to turn off)" : "off (tap to turn on)"),
+                        "Leaderboard of this course"};
                 new AlertDialog.Builder(this)
                         .setTitle("MR gates")
                         .setItems(items, (d, which) -> {
@@ -586,6 +590,14 @@ public class MainActivity extends Activity implements Bridge.Listener {
                                     say("Lens calibration: show the printed ChArUco board to the camera from many angles ("
                                             + "15 views). Board: docs/charuco-board.png in the repository.");
                                 }
+                            } else if (which == 3) {
+                                ms.sfx.musicOn = !ms.sfx.musicOn;
+                                prefs.edit().putBoolean("mrMusic", ms.sfx.musicOn).apply();
+                            } else if (which == 4) {
+                                ms.sfx.effectsOn = !ms.sfx.effectsOn;
+                                prefs.edit().putBoolean("mrEffects", ms.sfx.effectsOn).apply();
+                            } else if (which == 5) {
+                                showBoard(mrCourse, ms.game.records());
                             } else {
                                 prefs.edit().remove(calibKey()).apply();
                                 say("Lens calibration forgotten for this source: stop and start sending to use the field of view.");
@@ -604,6 +616,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
             names = CourseLoader.names(this);
             labels.add("Off");
             for (String n : names) labels.add(courseLine(CourseLoader.load(this, n)));
+            if (mrCourse != null) labels.add("Leaderboard: " + mrCourse);
         } catch (Exception e) {
             say("Could not read the courses: " + e.getMessage());
             return;
@@ -612,6 +625,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
         new AlertDialog.Builder(this)
                 .setTitle("MR gates: course")
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    if (which == courseNames.size() + 1) {
+                        showBoard(mrCourse, records(mrCourse));
+                        return;
+                    }
                     if (which == 0) {
                         mrCourse = null;
                     } else if (!MrSession.loadOpenCv()) {
@@ -662,6 +679,48 @@ public class MainActivity extends Activity implements Bridge.Listener {
         TelemetryLink l = new TelemetryLink(usb, d, ms.crsf);
         if (ms.startTelemetry(l)) say("Radio telemetry: " + l.name() + ". The gates follow the drone's attitude once it matches the markers.");
         else say("Could not open the radio's USB serial port (" + l.name() + ").");
+    }
+
+    // ---------------------------------------------------------------- leaderboard (MR gates)
+
+    /** The course's leaderboard and ghost from the preferences; saved again whenever they change. */
+    private Records records(String course) {
+        final String key = "records_" + course;
+        final Records r = Records.load(prefs.getString(key, null));
+        r.onChange(() -> prefs.edit().putString(key, r.save()).apply());
+        return r;
+    }
+
+    private void showBoard(String course, Records r) {
+        StringBuilder b = new StringBuilder();
+        java.text.DateFormat df = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT);
+        b.append("Best laps\n");
+        List<Records.Entry> laps = r.laps();
+        if (laps.isEmpty()) b.append("  none yet\n");
+        for (int i = 0; i < laps.size(); i++)
+            b.append(String.format(Locale.US, "  %2d.  %7.2f s   %s\n", i + 1, laps.get(i).time, df.format(new java.util.Date(laps.get(i).when))));
+        for (int n : r.raceLapCounts()) {
+            b.append("\nRaces of ").append(n).append(" laps\n");
+            List<Records.Entry> l = r.races(n);
+            for (int i = 0; i < l.size(); i++)
+                b.append(String.format(Locale.US, "  %2d.  %7.2f s   %s\n", i + 1, l.get(i).time, df.format(new java.util.Date(l.get(i).when))));
+        }
+        if (!Double.isNaN(r.ghostTime())) b.append(String.format(Locale.US, "\nGhost: the %.2f s lap", r.ghostTime()));
+        new AlertDialog.Builder(this)
+                .setTitle("Leaderboard · " + course)
+                .setMessage(b.toString())
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Clear", (d, w) -> new AlertDialog.Builder(this)
+                        .setTitle("Clear the leaderboard?")
+                        .setMessage("Every lap and race time of " + course + " and its ghost are deleted. This cannot be undone.")
+                        .setPositiveButton("Clear", (d2, w2) -> {
+                            r.clear();
+                            prefs.edit().remove("records_" + course).apply();
+                            say("Leaderboard of " + course + " cleared.");
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show())
+                .show();
     }
 
     /** Saved lens calibration per video source (receiver, USB camera, phone cameras). */
@@ -734,7 +793,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
             if (mrCourse != null && kind != Kind.TEST_PICTURE && MrSession.loadOpenCv()) {
                 try {
                     mrSession = new MrSession(CourseLoader.load(this, mrCourse), LENS_DEG[lens], mrLaps,
-                            prefs.getString(calibKey(), null));
+                            prefs.getString(calibKey(), null), records(mrCourse));
+                    mrSession.sfx.musicOn = prefs.getBoolean("mrMusic", true);
+                    mrSession.sfx.effectsOn = prefs.getBoolean("mrEffects", true);
                     final String key = calibKey();
                     mrSession.setCalibrationListener(json -> runOnUiThread(() -> {
                         if (json != null) {
@@ -813,7 +874,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         say(why);
         runOnUiThread(() -> {
             bridge = null;
-            if (mrSession != null) mrSession.stopTelemetry();
+            if (mrSession != null) mrSession.release();
             mrSession = null;
             lockPickers(false);
             showMr();

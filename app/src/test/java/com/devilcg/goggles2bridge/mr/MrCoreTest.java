@@ -371,6 +371,92 @@ public class MrCoreTest {
         assertTrue(Math.toDegrees(V.norm(V.rotvec(V.mm(s.pose.R, Ctrue)))) < 3);
     }
 
+    @Test public void recordsRankSaveAndLoad() {
+        Records r = new Records();
+        int[] saved = {0};
+        r.onChange(() -> saved[0]++);
+        assertEquals(1, r.addLap(12.5, 1000));
+        assertEquals(1, r.addLap(11.0, 2000));
+        assertEquals(3, r.addLap(13.0, 3000));
+        for (int i = 0; i < 8; i++) r.addLap(20 + i, 4000);
+        assertEquals(0, r.addLap(99, 5000));                          // not in the ten
+        assertEquals(Records.KEEP, r.laps().size());
+        assertEquals(1, r.addRace(3, 40.0, 6000));
+        assertEquals(2, r.addRace(3, 41.0, 7000));
+        float[] trail = {0, 0, 0, 1, 1, 1, 0, 1, 2, 2, 0, 1, 3, 3, 0, 1, 4, 4, 0, 1, 5, 5, 0, 1, 6, 6, 0, 1, 7, 7, 0, 1};
+        assertTrue(r.offerGhost(trail, trail.length, 7));
+        assertFalse(r.offerGhost(trail, trail.length, 8));            // slower: the old ghost stays
+        Records b = Records.load(r.save() + "garbage line\n");
+        assertEquals(11.0, b.bestLap(), 1e-6);
+        assertEquals(Records.KEEP, b.laps().size());
+        assertEquals(2000, b.laps().get(0).when);
+        assertEquals(2, b.races(3).size());
+        assertEquals(7, b.ghostTime(), 1e-6);
+        assertArrayEquals(new double[]{2.5, 0, 1}, b.ghostAt(2.5));
+        assertNull(b.ghostAt(7.5));
+        assertTrue(saved[0] > 0);
+    }
+
+    @Test public void ghostReplaysTheBestLapAndSoundsFollowTheGame() {
+        Course c = room();
+        Records rec = new Records();
+        Game game = new Game(c, 0, 0, rec);
+        double[] t = {0};
+        assertNull(game.snapshot(t[0]).ghost);
+        fly(game, c, 0, t);
+        assertEquals(Game.Music.ON, game.snapshot(t[0]).music);
+        for (int i = 1; i < c.gates().size(); i++) fly(game, c, i, t);
+        fly(game, c, 0, t);                                            // lap 1 done: it becomes the ghost
+        assertFalse(Double.isNaN(rec.ghostTime()));
+        assertEquals(1, rec.laps().size());
+        Game.Snapshot s = game.snapshot(t[0] + 0.5);
+        assertNotNull(s.ghost);
+        assertEquals(rec.bestLap(), s.courseRecord, 1e-9);
+        List<Game.Sound> snd = game.sounds();
+        assertEquals(Game.Sound.GO, snd.get(0));
+        assertEquals(Game.Sound.GATE, snd.get(1));
+        assertEquals(Game.Sound.BEST, snd.get(snd.size() - 1));
+        assertTrue(game.sounds().isEmpty());
+
+        // a race on the same records: 3-2-1 beeps, GO, final lap music, finish on the board
+        Game race = new Game(c, 0, 2, rec);
+        double[] u = {0};
+        hover(race, c, 3.5, u);
+        long counts = race.sounds().stream().filter(x -> x == Game.Sound.COUNT).count();
+        assertEquals(3, counts);
+        hover(race, c, 1, u);
+        assertTrue(race.sounds().contains(Game.Sound.GO));
+        for (int lap = 0; lap < 2; lap++) {
+            fly(race, c, 0, u);
+            for (int i = 1; i < c.gates().size(); i++) fly(race, c, i, u);
+            if (lap == 0) {
+                fly(race, c, 0, u);
+                assertEquals(Game.Music.FAST, race.snapshot(u[0]).music);
+                assertTrue(race.sounds().contains(Game.Sound.FINAL));
+                for (int i = 1; i < c.gates().size(); i++) fly(race, c, i, u);
+            }
+        }
+        fly(race, c, 0, u);
+        s = race.snapshot(u[0]);
+        assertEquals(Game.Phase.FINISHED, s.phase);
+        assertEquals(Game.Music.OFF, s.music);
+        assertEquals(1, s.raceRank);
+        assertEquals(1, s.raceBoard.length);
+        assertTrue(race.sounds().contains(Game.Sound.FINISH));
+    }
+
+    @Test public void chiptuneVoicesLineUp() {
+        assertEquals(Chiptune.LEAD.trim().split("\\s+").length, Chiptune.BASS.trim().split("\\s+").length);
+        assertEquals(60, Chiptune.midi("C4"));
+        assertEquals(69, Chiptune.midi("A4"));
+        short[] m = Chiptune.music(150);
+        assertEquals(128 * Chiptune.ms(0.1), m.length, 128 * 2);       // 8 bars of sixteenths at 150 bpm
+        int peak = 0;
+        for (short v : m) peak = Math.max(peak, Math.abs(v));
+        assertTrue(peak > 3000 && peak < 32001);
+        for (Game.Sound snd : Game.Sound.values()) assertTrue(Chiptune.effect(snd).length > 1000);
+    }
+
     private static int count(boolean[] b) {
         int n = 0;
         for (boolean x : b) if (x) n++;

@@ -154,6 +154,7 @@ public final class MrRenderer {
         }
         double t = now();
         Game.Snapshot s = game.snapshot(t);
+        session.sfx.update(game.sounds(), s.music);
         GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         GLES20.glViewport(vx, vy, vw, vh);
@@ -276,8 +277,40 @@ public final class MrRenderer {
                 }
             }
         }
+        if (s.ghost != null) ghost(pose, s.ghost);
         pieces.sort((a, b) -> Double.compare(b.depth, a.depth));
         for (Piece p : pieces) append(p.v, p.n);
+    }
+
+    static final float[] GHOST = {0.78f, 0.52f, 1f};
+
+    /** The best lap's ghost: a translucent violet drone (body, four rotors) with a soft glow, facing the camera. */
+    private void ghost(Pose pose, double[] w) {
+        double[] c = V.add(V.mv(pose.R, w), pose.t);
+        if (c[2] < 0.15) return;
+        double[] px = cam.toPixel(c);
+        double r = cam.fx * 0.075 / c[2];                  // ~15 cm drone
+        if (r < 2) return;
+        Tri t = new Tri();
+        disc(t, px[0], px[1], r * 2.4, new float[]{GHOST[0], GHOST[1], GHOST[2], 0.10f});
+        disc(t, px[0], px[1], r * 1.5, new float[]{GHOST[0], GHOST[1], GHOST[2], 0.16f});
+        float[] arm = {GHOST[0], GHOST[1], GHOST[2], 0.55f}, rotor = {0.9f, 0.8f, 1f, 0.42f};
+        for (int k = 0; k < 4; k++) {
+            double a = Math.PI / 4 + k * Math.PI / 2, ex = px[0] + Math.cos(a) * r, ey = px[1] + Math.sin(a) * r * 0.55;
+            t.thick(new double[]{px[0], px[1]}, new double[]{ex, ey}, Math.max(1.5, r * 0.14), arm);
+            disc(t, ex, ey, r * 0.42, rotor);
+        }
+        disc(t, px[0], px[1], r * 0.32, new float[]{1f, 0.94f, 1f, 0.75f});
+        pieces.add(new Piece(c[2], t.v, t.n));
+    }
+
+    private static void disc(Tri t, double x, double y, double r, float[] col) {
+        int n = 14;
+        for (int k = 0; k < n; k++) {
+            double a0 = 2 * Math.PI * k / n, a1 = 2 * Math.PI * (k + 1) / n;
+            t.tri(new double[]{x, y}, new double[]{x + Math.cos(a0) * r, y + Math.sin(a0) * r},
+                    new double[]{x + Math.cos(a1) * r, y + Math.sin(a1) * r}, col);
+        }
     }
 
     private static int state(Game.Snapshot s, int i) {
@@ -387,6 +420,8 @@ public final class MrRenderer {
         scene.board = null;
         scene.nextLabel = null;
         scene.drone = null;
+        scene.ghost = null;
+        scene.ghostLabel = null;
         LensCalibrator lc = calibrator;
         scene.calibViews = session.calibrating() ? (lc != null ? lc.views() : 0) : -1;
         float[] pts = lc != null ? lc.seen : new float[0];
@@ -411,6 +446,11 @@ public final class MrRenderer {
                 double[] q = cam.project(s.pose, new double[]{c[0], c[1], g.top() + (s.next == 0 ? 0.32 : 0.04)});
                 if (q != null) scene.nextLabel = toOsd(q);
             }
+        }
+        if (s.ghost != null) {
+            scene.ghost = new double[]{s.ghost[0], s.ghost[1]};
+            double[] q = cam.project(s.pose, new double[]{s.ghost[0], s.ghost[1], s.ghost[2] + 0.12});
+            if (q != null) scene.ghostLabel = toOsd(q);
         }
         double[] pos = s.pose.position();
         double[] fwd = V.mtv(s.pose.R, new double[]{0, 0, 1});

@@ -45,6 +45,11 @@ public final class Game {
         public final int gatesDone;
         public final String toast;               // short message for 2.5 s, or null
         public final boolean toastGood;
+        public final double[] ghost;             // the best lap's ghost now (world x, y, z), or null
+        public final double courseRecord;        // best lap ever on this course (NaN: none)
+        public final int lapRank, raceRank;      // last lap's / the race's place on the board (0: not in the ten)
+        public final double[] raceBoard;         // race result: the best races of this many laps
+        public final Music music;
 
         Snapshot(Game g, double now, boolean[] passed, int done) {
             this.pose = g.status == Status.LOST ? null : g.predicted(now);
@@ -70,6 +75,15 @@ public final class Game {
             this.gatesDone = done;
             this.toast = g.toast != null && now - g.toastT < TOAST_S ? g.toast : null;
             this.toastGood = g.toastGood;
+            this.ghost = g.started && g.phase != Phase.FINISHED ? g.records.ghostAt(now - g.lapStart) : null;
+            this.courseRecord = g.records.bestLap();
+            this.lapRank = g.lapRank;
+            this.raceRank = g.raceRank;
+            List<Records.Entry> rb = g.raceLaps > 0 ? g.records.races(g.raceLaps) : new ArrayList<>();
+            this.raceBoard = new double[rb.size()];
+            for (int i = 0; i < rb.size(); i++) raceBoard[i] = rb.get(i).time;
+            boolean flying = g.raceLaps > 0 ? g.phase == Phase.RACING : g.started;
+            this.music = !flying ? Music.OFF : g.raceLaps > 0 && g.lap >= g.raceLaps && g.started ? Music.FAST : Music.ON;
         }
 
         /** HUD lines for a plain text display (tests, logs). */
@@ -84,7 +98,20 @@ public final class Game {
         }
     }
 
+    /** Background music: off, on, faster on the final lap. */
+    public enum Music { OFF, ON, FAST }
+
+    /** Sounds the game asks for, in order (drained by the player). */
+    public enum Sound { COUNT, GO, GATE, LAP, BEST, RECORD, FINAL, FINISH, FALSE_START }
+
     private final Course course;
+    private final Records records;
+    private final List<Sound> sounds = new ArrayList<>();
+    private int lastCount;
+    private float[] trail = new float[4 * 256];
+    private int trailN;
+    private double trailT = -1;
+    private int lapRank, raceRank;
     private final int raceLaps;
     private Pose pose;
     private final Motion motion = new Motion();
@@ -108,8 +135,12 @@ public final class Game {
     public Game(Course course, double now) { this(course, now, 0); }
 
     /** {@code raceLaps} > 0: race of that many laps with a countdown; 0: practice. */
-    public Game(Course course, double now, int raceLaps) {
+    public Game(Course course, double now, int raceLaps) { this(course, now, raceLaps, new Records()); }
+
+    /** With this course's {@code records} (leaderboard and ghost), kept between runs by the caller. */
+    public Game(Course course, double now, int raceLaps, Records records) {
         this.course = course;
+        this.records = records == null ? new Records() : records;
         this.raceLaps = Math.max(0, raceLaps);
         this.phase = this.raceLaps > 0 ? Phase.WAITING : Phase.PRACTICE;
     }
@@ -150,16 +181,23 @@ public final class Game {
                 if (status == Status.TRACKING && trackedSince >= 0 && now - trackedSince >= READY_S) {
                     phase = Phase.COUNTDOWN;
                     countStart = now;
+                    lastCount = 0;
+                    raceRank = 0;
                 }
                 break;
-            case COUNTDOWN:
+            case COUNTDOWN: {
                 if (now - countStart >= COUNTDOWN_S) {
                     phase = Phase.RACING;
                     goTime = now;
                     raceTimes.clear();
                     say("GO!", true, now);
+                    sound(Sound.GO);
+                    break;
                 }
+                int k = (int) Math.ceil(COUNTDOWN_S - (now - countStart));
+                if (k != lastCount) { lastCount = k; sound(Sound.COUNT); }
                 break;
+            }
             case FINISHED:
                 if (now - finishTime >= RESULT_S) {
                     course.restart();
@@ -183,10 +221,13 @@ public final class Game {
         if (phase == Phase.COUNTDOWN) {                      // crossing the start before GO
             if (hit[0]) {
                 countStart = now;
+                lastCount = 0;
                 say("FALSE START", false, now);
+                sound(Sound.FALSE_START);
             }
             return;
         }
+        if (started) record(cam, now - lapStart);
         int target = nextGate();
         if (!hit[target]) return;
         g.get(target).passed = true;
@@ -194,14 +235,24 @@ public final class Game {
             started = true;
             lap = 1;
             lapStart = now;
-            if (phase == Phase.PRACTICE) say("GO!", true, now);
-            else if (raceLaps == 1) say("FINAL LAP", true, now);
-        } else if (target == 0) {                // finish line: lap done, next lap starts here
+            newTrail(cam);
+            if (phase == Phase.PRACTICE) { say("GO!", true, now); sound(Sound.GO); }
+            else if (raceLaps == 1) { say("FINAL LAP", true, now); sound(Sound.FINAL); }
+            else sound(Sound.GATE);
+        } else if (target != 0) {
+            sound(Sound.GATE);
+        } else {                                 // finish line: lap done, next lap starts here
             last = now - lapStart;
             delta = Double.isNaN(best) ? Double.NaN : last - best;
             boolean pb = Double.isNaN(best) || last < best;
             if (pb) best = last;
             laps.add(last);
+            double courseBest = records.bestLap();
+            record(cam, last);
+            records.offerGhost(trail, trailN, last);
+            newTrail(cam);
+            lapRank = records.addLap(last, System.currentTimeMillis());
+            boolean courseRecord = lapRank == 1 && !Double.isNaN(courseBest);
             course.restart();
             g = course.gates;
             g.get(0).passed = true;
@@ -212,17 +263,22 @@ public final class Game {
                     finishTime = now;
                     total = now - goTime;
                     started = false;
+                    raceRank = records.addRace(raceLaps, total, System.currentTimeMillis());
                     say("FINISH", true, now);
+                    sound(Sound.FINISH);
                     return;
                 }
                 lap++;
                 lapStart = now;
-                say(lap == raceLaps ? "FINAL LAP" : pb ? "BEST LAP" : "LAP", pb || lap == raceLaps, now);
+                say(lap == raceLaps ? "FINAL LAP" : courseRecord ? "COURSE RECORD" : pb ? "BEST LAP" : "LAP",
+                        pb || lap == raceLaps, now);
+                sound(lap == raceLaps ? Sound.FINAL : courseRecord ? Sound.RECORD : pb ? Sound.BEST : Sound.LAP);
                 return;
             }
             lap++;
             lapStart = now;
-            say(pb ? "BEST LAP" : "LAP", pb, now);
+            say(courseRecord ? "COURSE RECORD" : pb ? "BEST LAP" : "LAP", pb, now);
+            sound(courseRecord ? Sound.RECORD : pb ? Sound.BEST : Sound.LAP);
         }
     }
 
@@ -232,6 +288,8 @@ public final class Game {
         raceTimes.clear();
         started = false;
         lap = 0;
+        lapRank = raceRank = 0;
+        trailN = 0;
         best = last = delta = Double.NaN;
         if (raceLaps > 0) {
             phase = Phase.WAITING;
@@ -241,6 +299,35 @@ public final class Game {
     }
 
     public synchronized List<Double> laps() { return new ArrayList<>(laps); }
+
+    public Records records() { return records; }
+
+    /** Sounds asked for since the last call. */
+    public synchronized List<Sound> sounds() {
+        List<Sound> l = new ArrayList<>(sounds);
+        sounds.clear();
+        return l;
+    }
+
+    private void sound(Sound s) { if (sounds.size() < 16) sounds.add(s); }
+
+    // the path of the lap being flown (for the ghost): t, x, y, z every 0.1 s
+    private void newTrail(double[] cam) {
+        trailN = 0;
+        trailT = -1;
+        record(cam, 0);
+    }
+
+    private void record(double[] cam, double t) {
+        if (trailT >= 0 && t - trailT < 0.1 && t > trailT) return;
+        if (trailN >= 4 * 20000) return;                     // past half an hour this is not a lap
+        if (trailN + 4 > trail.length) trail = java.util.Arrays.copyOf(trail, trail.length * 2);
+        trail[trailN++] = (float) t;
+        trail[trailN++] = (float) cam[0];
+        trail[trailN++] = (float) cam[1];
+        trail[trailN++] = (float) cam[2];
+        trailT = t;
+    }
 
     /** The pose carried forward to {@code now} (the detection is older than the frame being drawn). With the drone's
      *  attitude from the radio, the camera turns with it: smoother, sooner, and right through marker gaps. */
