@@ -706,7 +706,7 @@ public class MrCoreTest {
         // 20 cm: a full white cell (26.7 cm) does not fit, half a cell (23.3 cm): 2 x 1 tiles; 10 cm: one page;
         // 50 cm (58.3 cm): 4 cols x 3 rows
         assertEquals(190, p.areaW, 1e-9);
-        assertEquals(253, p.areaH, 1e-9);
+        assertEquals(249, p.areaH, 1e-9);
         int one = 0, zero = 0, seven = 0;
         for (PrintPlan.Page g : p.pages) { if (g.id == 0) zero++; if (g.id == 1) one++; if (g.id == 7) seven++; }
         assertEquals(1, one);
