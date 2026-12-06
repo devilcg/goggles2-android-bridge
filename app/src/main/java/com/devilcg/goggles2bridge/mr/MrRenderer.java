@@ -155,6 +155,10 @@ public final class MrRenderer {
         double t = now();
         Game.Snapshot s = game.snapshot(t);
         session.sfx.update(game.sounds(), s.music);
+        Lobby lobby = session.lobby();
+        java.util.List<Lobby.Pilot> pilots = lobby == null ? java.util.Collections.emptyList() : lobby.rivals(t);
+        if (lobby != null) game.holdStart(lobby.holdStart(t));
+        this.pilots = pilots;
         GLES20.glEnable(GLES20.GL_BLEND);
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA);
         GLES20.glViewport(vx, vy, vw, vh);
@@ -316,7 +320,14 @@ public final class MrRenderer {
                 }
             }
         }
-        if (s.ghost != null) ghost(pose, s.ghost);
+        if (s.ghost != null) ghost(pose, s.ghost, GHOST, 1f);
+        double tn = now();
+        for (Lobby.Pilot p : pilots) {
+            if (tn - p.posT > 1.0) continue;                 // not tracked lately: not drawn
+            int c = Lobby.COLOURS[p.colour];
+            ghost(pose, new double[]{p.pos[0], p.pos[1], p.pos[2]},
+                    new float[]{((c >> 16) & 255) / 255f, ((c >> 8) & 255) / 255f, (c & 255) / 255f}, 1.6f);
+        }
         pieces.sort((a, b) -> Double.compare(b.depth, a.depth));
         for (Piece p : pieces) append(p.v, p.n);
     }
@@ -324,16 +335,19 @@ public final class MrRenderer {
     static final float[] GHOST = {0.78f, 0.52f, 1f};
 
     /** The best lap's ghost: a translucent violet drone (body, four rotors) with a soft glow, facing the camera. */
-    private void ghost(Pose pose, double[] w) {
+    private java.util.List<Lobby.Pilot> pilots = java.util.Collections.emptyList();
+
+    private void ghost(Pose pose, double[] w, float[] GHOST, float solid) {
         double[] c = V.add(V.mv(pose.R, w), pose.t);
         if (c[2] < 0.15) return;
         double[] px = cam.toPixel(c);
         double r = cam.fx * 0.075 / c[2];                  // ~15 cm drone
         if (r < 2) return;
         Tri t = new Tri();
-        disc(t, px[0], px[1], r * 2.4, new float[]{GHOST[0], GHOST[1], GHOST[2], 0.10f});
-        disc(t, px[0], px[1], r * 1.5, new float[]{GHOST[0], GHOST[1], GHOST[2], 0.16f});
-        float[] arm = {GHOST[0], GHOST[1], GHOST[2], 0.55f}, rotor = {0.9f, 0.8f, 1f, 0.42f};
+        disc(t, px[0], px[1], r * 2.4, new float[]{GHOST[0], GHOST[1], GHOST[2], 0.10f * solid});
+        disc(t, px[0], px[1], r * 1.5, new float[]{GHOST[0], GHOST[1], GHOST[2], 0.16f * solid});
+        float[] arm = {GHOST[0], GHOST[1], GHOST[2], Math.min(1f, 0.55f * solid)},
+                rotor = {mix(GHOST[0], 1, 0.5f), mix(GHOST[1], 1, 0.5f), mix(GHOST[2], 1, 0.5f), Math.min(1f, 0.42f * solid)};
         for (int k = 0; k < 4; k++) {
             double a = Math.PI / 4 + k * Math.PI / 2, ex = px[0] + Math.cos(a) * r, ey = px[1] + Math.sin(a) * r * 0.55;
             t.thick(new double[]{px[0], px[1]}, new double[]{ex, ey}, Math.max(1.5, r * 0.14), arm);
@@ -461,6 +475,42 @@ public final class MrRenderer {
         scene.drone = null;
         scene.ghost = null;
         scene.ghostLabel = null;
+        Lobby lobby = session.lobby();
+        double tn = now();
+        java.util.List<Lobby.Pilot> pl = pilots;
+        scene.pilots = new java.util.ArrayList<>();
+        for (Lobby.Pilot p : pl) {
+            Osd.Rival r = new Osd.Rival();
+            r.name = p.name;
+            r.colour = Lobby.COLOURS[p.colour];
+            r.lap = p.lap;
+            r.finished = p.finished();
+            r.total = p.total;
+            if (tn - p.posT < 1.0) {
+                r.map = new double[]{p.pos[0], p.pos[1]};
+                if (s.pose != null) {
+                    double[] q = cam.project(s.pose, new double[]{p.pos[0], p.pos[1], p.pos[2] + 0.14});
+                    if (q != null) r.label = toOsd(q);
+                }
+            }
+            scene.pilots.add(r);
+        }
+        scene.place = lobby == null ? 0 : lobby.place(tn);
+        scene.field = pl.size() + 1;
+        int[] rc = lobby == null ? new int[]{0, 0} : lobby.readyCount(tn);
+        scene.ready = rc[0];
+        scene.standings = new java.util.ArrayList<>();
+        if (lobby != null && !pl.isEmpty())
+            for (Lobby.Pilot p : lobby.standings(tn)) {
+                Osd.Rival r = new Osd.Rival();
+                r.name = p == lobby.me ? "YOU" : p.name;
+                r.colour = Lobby.COLOURS[p.colour];
+                r.lap = p.lap;
+                r.finished = p.finished();
+                r.total = p.total;
+                r.me = p == lobby.me;
+                scene.standings.add(r);
+            }
         LensCalibrator lc = calibrator;
         scene.calibViews = session.calibrating() ? (lc != null ? lc.views() : 0) : -1;
         scene.mapping = session.mapping();

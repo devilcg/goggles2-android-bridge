@@ -166,6 +166,11 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
   the camera from many angles, distances and out to the picture edges: the goggles count 0/15, then **LENS
   CALIBRATED**. Saved per video source (same calib.json format as the PC tool `tools/calibrate.py`) and used from then
   on. Before that the field of view is used (phone camera 70°, receiver 110°; **MR lens** in the developer panel ⚙).
+- **Race together on Wi-Fi**: phones on the same Wi-Fi (or one phone's hotspot) with the same course and mode see each
+  other: every rival is a coloured drone with a name tag, in view and on the minimap, with live standings (1ST, 2ND…).
+  A race starts on every phone at the same moment once everyone holds at the start, and the result shows everyone's
+  place and time. MR card (while sending) → **Race together on Wi-Fi**, **Pilot name**. Pilots can fly the same course
+  in different rooms too (same network).
 - **Course editor**: make courses on the phone. MR card → course list → **＋ New course** or **✎ Edit**. On a top view of
   the room (1 m grid), tap to place any of the seven gates (pole ring, checker ring, cube, double, flag, LED hexagon,
   LED square), drag to move, turn in 15° steps, raise or lower, reorder. The racing line is drawn as you go; **Face

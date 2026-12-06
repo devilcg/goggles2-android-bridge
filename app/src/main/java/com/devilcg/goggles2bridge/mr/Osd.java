@@ -23,6 +23,16 @@ import java.util.Locale;
 public final class Osd {
     public static final int W = 1280, H = 720;
 
+    /** Another pilot on the Wi-Fi (or this phone in the standings). */
+    public static final class Rival {
+        public String name;
+        public int colour, lap;
+        public boolean finished, me;
+        public float total = Float.NaN;
+        public double[] map;           // world x, y (null: not tracked lately)
+        public float[] label;          // above their drone in view
+    }
+
     /** Where things are this frame, in OSD pixels (null / NaN when not in view). */
     public static final class Scene {
         public float[] board;          // anchor above the start gate (x, y)
@@ -36,6 +46,9 @@ public final class Osd {
         public int linkQuality = -1;
         public double voltage = Double.NaN;
         public float[] calibPoints = new float[0];   // board corners seen (x, y pairs); while mapping: 4 per marker
+        public List<Rival> pilots = new java.util.ArrayList<>();      // rivals in this race / practice
+        public List<Rival> standings = new java.util.ArrayList<>();   // race order, this phone included (empty: alone)
+        public int place, field, ready;
         public boolean mapping;        // marker map measuring
         public int mapJoined, mapTotal, mapExtra;
         public String mapMissing = "";
@@ -95,8 +108,9 @@ public final class Osd {
         inWorld(s, sc0);
         pills(s);
         clock(s);
-        if (s.phase == Game.Phase.FINISHED) result(s);
-        else toast(s);
+        if (sc0 != null && !sc0.standings.isEmpty() && s.phase != Game.Phase.FINISHED) standings(s, sc0);
+        if (s.phase == Game.Phase.FINISHED) result(s, sc0);
+        else toast(s, sc0);
     }
 
     // ---------------------------------------------------------------- pieces
@@ -247,6 +261,16 @@ public final class Osd {
             fill.setColor(VIOLET);
             c.drawCircle(x, y, 7, fill);
         }
+        if (sc0 != null)
+            for (Rival r : sc0.pilots) {
+                if (r.map == null) continue;
+                float x = clamp(mapX(r.map[0]), mx0 + 14, mx0 + mw - 14), y = clamp(mapY(r.map[1]), my0 + 14, my0 + mh - 14);
+                fill.setColor(r.colour);
+                c.drawCircle(x, y, 8, fill);
+                line.setColor(INK);
+                line.setStrokeWidth(2.5f);
+                c.drawCircle(x, y, 8, line);
+            }
         if (sc0 != null && sc0.drone != null) {
             float x = clamp(mapX(sc0.drone[0]), mx0 + 14, mx0 + mw - 14), y = clamp(mapY(sc0.drone[1]), my0 + 14, my0 + mh - 14);
             float fx = (float) Math.sin(sc0.heading), fy = (float) -Math.cos(sc0.heading);   // screen: up = +y world
@@ -281,6 +305,12 @@ public final class Osd {
             fancy(b, x, y + 41, 30, s.raceLaps > 0 && s.lap >= s.raceLaps && s.started ? 0xFFFFEC78 : Color.WHITE,
                     s.raceLaps > 0 && s.lap >= s.raceLaps && s.started ? 0xFFFF9600 : 0xFFD2DCEB, 2, false, Paint.Align.CENTER);
         }
+        for (Rival r : sc0.pilots)
+            if (r.label != null) {
+                float w = Math.max(60, r.name.length() * 11 + 24);
+                pill(r.label[0] - w / 2, r.label[1] - 26, r.label[0] + w / 2, r.label[1], 13, 0xD20C0E14);
+                plain(r.name, r.label[0], r.label[1] - 8, 15, r.colour, Paint.Align.CENTER);
+            }
         if (sc0.ghostLabel != null)
             plain("GHOST", sc0.ghostLabel[0], sc0.ghostLabel[1], 15, 0xEEE6C8FF, Paint.Align.CENTER);
         if (sc0.nextLabel != null && (s.started || s.next != 0)) {
@@ -326,7 +356,29 @@ public final class Osd {
     }
 
     /** Race finished: total, every lap (best in green), and when the next countdown comes. */
-    private void result(Game.Snapshot s) {
+    /** Racing others: the place badge and the order, left of the view. */
+    private void standings(Game.Snapshot s, Scene sc0) {
+        if (s.phase == Game.Phase.RACING && sc0.place > 0) {
+            String suf = sc0.place == 1 ? "ST" : sc0.place == 2 ? "ND" : sc0.place == 3 ? "RD" : "TH";
+            fancy(sc0.place + suf, 30, 200, 76, sc0.place == 1 ? 0xFFFFEC78 : Color.WHITE, sc0.place == 1 ? 0xFFFF9600 : 0xFFDCE4F0,
+                    6, true, Paint.Align.LEFT);
+            plain("/ " + sc0.field, 30 + (sc0.place >= 10 ? 160 : 128), 200, 24, 0xCCFFFFFF, Paint.Align.LEFT);
+        }
+        float y = 236;
+        for (int i = 0; i < sc0.standings.size() && i < 6; i++, y += 34) {
+            Rival r = sc0.standings.get(i);
+            pill(20, y, 236, y + 28, 14, r.me ? 0xE0FF7A00 : PILL);
+            plain(String.valueOf(i + 1), 36, y + 20, 15, r.me ? INK : 0xCCFFFFFF, Paint.Align.CENTER);
+            fill.setColor(r.colour);
+            c.drawCircle(58, y + 14, 6, fill);
+            plain(r.name, 72, y + 20, 15, r.me ? INK : Color.WHITE, Paint.Align.LEFT);
+            String tail = r.finished ? time(r.total) : s.raceLaps > 0 ? "L" + Math.max(1, r.lap) : "";
+            plain(tail, 226, y + 20, 14, r.me ? INK : 0xCCFFFFFF, Paint.Align.RIGHT);
+        }
+    }
+
+    private void result(Game.Snapshot s, Scene sc0) {
+        if (sc0 != null && sc0.standings.size() > 1) { raceOrder(s, sc0); return; }
         int n = s.lapTimes.length;
         int nb = Math.min(5, s.raceBoard.length);
         float w = 420, h = 236 + n * 40, x0 = W / 2f - 210 - (nb > 0 ? 160 : 0), y0 = 110;
@@ -365,7 +417,31 @@ public final class Osd {
                 Paint.Align.CENTER);
     }
 
-    private void toast(Game.Snapshot s) {
+    /** The race against others: everyone's place and time (still flying: their lap). */
+    private void raceOrder(Game.Snapshot s, Scene sc0) {
+        int n = Math.min(8, sc0.standings.size());
+        float w = 520, h = 150 + n * 46, x0 = W / 2f - w / 2, y0 = 100;
+        pill(x0, y0, x0 + w, y0 + h, 26, 0xE00C0E14);
+        String suf = sc0.place == 1 ? "ST" : sc0.place == 2 ? "ND" : sc0.place == 3 ? "RD" : "TH";
+        fancy(sc0.place > 0 ? sc0.place + suf + " PLACE" : "FINISH", W / 2f, y0 + 64, 50, sc0.place == 1 ? 0xFFFFEC78 : Color.WHITE,
+                sc0.place == 1 ? 0xFFFF9600 : 0xFFFFC83C, 5, true, Paint.Align.CENTER);
+        for (int i = 0; i < n; i++) {
+            Rival r = sc0.standings.get(i);
+            float y = y0 + 128 + i * 46;
+            if (r.me) pill(x0 + 18, y - 32, x0 + w - 18, y + 10, 16, 0x55FF7A00);
+            fancy(String.valueOf(i + 1), x0 + 56, y, 28, i == 0 ? 0xFFFFEC78 : Color.WHITE, i == 0 ? 0xFFFF9600 : 0xFFDCE4F0, 3,
+                    false, Paint.Align.CENTER);
+            fill.setColor(r.colour);
+            c.drawCircle(x0 + 96, y - 10, 9, fill);
+            plain(r.name, x0 + 116, y, 22, Color.WHITE, Paint.Align.LEFT);
+            fancy(r.finished ? time(r.total) : "LAP " + Math.max(1, r.lap), x0 + w - 44, y, 26, Color.WHITE, 0xFFDCE4F0, 3, false,
+                    Paint.Align.RIGHT);
+        }
+        plain(String.format(Locale.US, "NEXT RACE IN %d", (int) Math.ceil(s.resultLeft)), W / 2f, y0 + h + 34, 17, 0xCCFFFFFF,
+                Paint.Align.CENTER);
+    }
+
+    private void toast(Game.Snapshot s, Scene sc0) {
         if (s.phase == Game.Phase.COUNTDOWN) {
             if ("FALSE START".equals(s.toast))
                 fancy("FALSE START", W / 2f, 70, 40, 0xFFFFC8C8, RED, 4, true, Paint.Align.CENTER);
@@ -375,9 +451,11 @@ public final class Osd {
         }
         if (s.phase == Game.Phase.WAITING && s.toast == null) {
             boolean ok = s.pose != null;
-            pill(W / 2f - 190, 24, W / 2f + 190, 68, 22, ok ? 0xE600E5FF : PILL);
-            plain(ok ? "RACE · " + s.raceLaps + " LAPS · HOLD AT THE START" : "RACE · SHOW THE COURSE MARKERS", W / 2f, 54, 18,
-                    ok ? 0xFF00141A : Color.WHITE, Paint.Align.CENTER);
+            boolean multi = sc0 != null && sc0.field > 1;
+            String msg = !ok ? "RACE · SHOW THE COURSE MARKERS" : multi ? "HOLD AT THE START · " + sc0.ready + "/" + sc0.field + " PILOTS READY"
+                    : "RACE · " + s.raceLaps + " LAPS · HOLD AT THE START";
+            pill(W / 2f - 220, 24, W / 2f + 220, 68, 22, ok ? 0xE600E5FF : PILL);
+            plain(msg, W / 2f, 54, 18, ok ? 0xFF00141A : Color.WHITE, Paint.Align.CENTER);
             return;
         }
         if (s.toast != null) {
