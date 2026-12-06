@@ -557,8 +557,32 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private void mrClick() {
         if (bridge != null) {
             if (mrSession != null) {
-                mrSession.restart();
-                say(mrLaps > 0 ? "MR gates: race restarted." : "MR gates: lap restarted.");
+                final MrSession ms = mrSession;
+                String[] items = {mrLaps > 0 ? "Restart the race" : "Restart the lap",
+                        ms.calibrating() ? "Stop the lens calibration" : "Calibrate the lens (ChArUco board)",
+                        "Forget this source's lens calibration"};
+                new AlertDialog.Builder(this)
+                        .setTitle("MR gates")
+                        .setItems(items, (d, which) -> {
+                            if (which == 0) {
+                                ms.restart();
+                                say(mrLaps > 0 ? "MR gates: race restarted." : "MR gates: lap restarted.");
+                            } else if (which == 1) {
+                                if (ms.calibrating()) {
+                                    ms.cancelCalibration();
+                                    say("Lens calibration stopped.");
+                                } else {
+                                    ms.startCalibration();
+                                    say("Lens calibration: show the printed ChArUco board to the camera from many angles ("
+                                            + "15 views). Board: docs/charuco-board.png in the repository.");
+                                }
+                            } else {
+                                prefs.edit().remove(calibKey()).apply();
+                                say("Lens calibration forgotten for this source: stop and start sending to use the field of view.");
+                                showMr();
+                            }
+                        })
+                        .show();
             } else {
                 say("Stop sending first to turn the MR gates on.");
             }
@@ -610,6 +634,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
                 c.markerList().size(), c.markerList().size() == 1 ? "" : "s", size * 100);
     }
 
+    /** Saved lens calibration per video source (receiver, USB camera, phone cameras). */
+    private String calibKey() { return "calib_" + kind.name(); }
+
     private void showMr() {
         if (mrCourse == null) {
             mrStep.set(Step.IDLE, "MR gates", "Off. Tap to pick a course: virtual gates on printed markers.");
@@ -622,8 +649,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
         } catch (Exception e) {
             line = mrCourse;
         }
-        line = (mrLaps > 0 ? "Race · " + mrLaps + " laps" : "Practice") + " · " + line;
-        if (bridge != null && mrSession != null) line = "Live · tap to " + (mrLaps > 0 ? "restart the race" : "restart the lap") + "\n" + line;
+        boolean calibrated = prefs.getString(calibKey(), null) != null;
+        line = (mrLaps > 0 ? "Race · " + mrLaps + " laps" : "Practice") + " · lens " + (calibrated ? "calibrated" : LENSES[lens].equals("Auto")
+                ? "auto" : LENSES[lens]) + " · " + line;
+        if (bridge != null && mrSession != null) line = "Live · tap: restart, lens calibration\n" + line;
         else if (kind == Kind.TEST_PICTURE) line += "\nNot drawn on the test picture: use a camera or the receiver.";
         mrStep.set(Step.OK, "MR gates · on", line);
     }
@@ -674,7 +703,18 @@ public class MainActivity extends Activity implements Bridge.Listener {
             mrSession = null;
             if (mrCourse != null && kind != Kind.TEST_PICTURE && MrSession.loadOpenCv()) {
                 try {
-                    mrSession = new MrSession(CourseLoader.load(this, mrCourse), LENS_DEG[lens], mrLaps);
+                    mrSession = new MrSession(CourseLoader.load(this, mrCourse), LENS_DEG[lens], mrLaps,
+                            prefs.getString(calibKey(), null));
+                    final String key = calibKey();
+                    mrSession.setCalibrationListener(json -> runOnUiThread(() -> {
+                        if (json != null) {
+                            prefs.edit().putString(key, json).apply();
+                            say("Lens calibrated and saved for this source: " + json);
+                        } else {
+                            say("Lens calibration failed: try again with more angles and the whole board in view.");
+                        }
+                        showMr();
+                    }));
                     say("MR gates on: " + mrCourse + (mrLaps > 0 ? ", race of " + mrLaps + " laps." : ", practice."));
                 } catch (Exception e) {
                     say("MR gates off: could not read course " + mrCourse + " (" + e.getMessage() + ").");

@@ -30,6 +30,26 @@ final class V {
                 R[2] * v[0] + R[5] * v[1] + R[8] * v[2]};
     }
 
+    /** A B (3x3, row-major). */
+    static double[] mm(double[] A, double[] B) {
+        double[] C = new double[9];
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) C[i * 3 + j] = A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j];
+        return C;
+    }
+
+    static double[] tr(double[] A) { return new double[]{A[0], A[3], A[6], A[1], A[4], A[7], A[2], A[5], A[8]}; }
+
+    /** Matrix -> rotation vector (axis * angle). */
+    static double[] rotvec(double[] R) {
+        double[] q = quat(R);
+        if (q[0] < 0) q = new double[]{-q[0], -q[1], -q[2], -q[3]};
+        double s = Math.sqrt(q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        if (s < 1e-12) return new double[3];
+        double angle = 2 * Math.atan2(s, q[0]);
+        return new double[]{q[1] / s * angle, q[2] / s * angle, q[3] / s * angle};
+    }
+
     /** Rotation vector (Rodrigues) -> matrix. */
     static double[] rodrigues(double[] r) {
         double th = norm(r);

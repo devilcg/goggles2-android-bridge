@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Camera pose from every visible course marker (ArUco 4x4_50, OpenCV), like mr_gates.py Tracker: one marker ->
 // IPPE (planar), several -> SQPnP + Levenberg-Marquardt refinement; a pose that reprojects worse than 8 px is dropped.
+// The detector is tuned for analog FPV pictures (small, blurred, noisy markers).
 package com.devilcg.goggles2bridge.mr;
 
 import java.util.ArrayList;
@@ -40,6 +41,14 @@ public final class MarkerTracker {
         this.course = course;
         this.cam = cam;
         DetectorParameters params = new DetectorParameters();
+        // tuned for small, blurred and noisy analog pictures: smaller markers, a wider range of thresholds, sub-pixel
+        // corners (steadier gates)
+        params.set_minMarkerPerimeterRate(0.02);
+        params.set_adaptiveThreshWinSizeMin(3);
+        params.set_adaptiveThreshWinSizeMax(33);
+        params.set_adaptiveThreshWinSizeStep(6);
+        params.set_polygonalApproxAccuracyRate(0.04);
+        params.set_cornerRefinementMethod(Objdetect.CORNER_REFINE_SUBPIX);
         detector = new ArucoDetector(Objdetect.getPredefinedDictionary(Objdetect.DICT_4X4_50), params);
         K.put(0, 0, cam.fx, 0, cam.cx, 0, cam.fy, cam.cy, 0, 0, 1);
         dist = new MatOfDouble(cam.dist);

@@ -5,7 +5,8 @@
 //   Race (N laps): once the markers are seen for a second a 3-2-1 countdown runs; crossing the start before GO is a
 //   false start (the countdown starts again). The race clock runs from GO; after N laps the result shows for 10 s and
 //   the next countdown follows.
-// Pose from the markers is smoothed and kept 0.4 s when they are out of sight. Thread-safe: the tracker thread calls
+// Pose from the markers is smoothed, carried forward at its own speed to the moment each frame is drawn, and through
+// up to 0.5 s without markers (blur, out of sight), where passes still count. Thread-safe: the tracker thread calls
 // update(), the OpenGL thread takes snapshots, the screen calls restart().
 package com.devilcg.goggles2bridge.mr;
 
@@ -14,7 +15,7 @@ import java.util.List;
 import java.util.Locale;
 
 public final class Game {
-    static final double POSE_HOLD_S = 0.4;       // keep the last pose this long when no marker is seen
+    static final double POSE_HOLD_S = 0.5;       // predict the pose this long when no marker is seen
     static final double TOAST_S = 2.5;
     static final double READY_S = 1.0;           // markers seen this long before the countdown
     static final double COUNTDOWN_S = 3.0;
@@ -45,7 +46,7 @@ public final class Game {
         public final boolean toastGood;
 
         Snapshot(Game g, double now, boolean[] passed, int done) {
-            this.pose = g.status == Status.LOST ? null : g.pose;
+            this.pose = g.status == Status.LOST ? null : g.predicted(now);
             this.status = g.status;
             this.phase = g.phase;
             this.raceLaps = g.raceLaps;
@@ -84,6 +85,7 @@ public final class Game {
     private final Course course;
     private final int raceLaps;
     private Pose pose;
+    private final Motion motion = new Motion();
     private double poseT = -1e9, trackedSince = -1;
     private Status status = Status.LOST;
     private Phase phase;
@@ -113,7 +115,10 @@ public final class Game {
     public synchronized void update(Pose measured, int[] seenIds, double now) {
         seen = seenIds == null ? new int[0] : seenIds.clone();
         if (measured != null) {
-            pose = pose == null || now - poseT > POSE_HOLD_S ? measured : pose.smoothTo(measured);
+            boolean fresh = pose == null || now - poseT > POSE_HOLD_S;
+            pose = fresh ? measured : pose.smoothTo(measured);
+            if (fresh) motion.reset();
+            motion.measured(pose, now);
             poseT = now;
             if (status != Status.TRACKING && trackedSince < 0) trackedSince = now;
             status = Status.TRACKING;
@@ -122,6 +127,8 @@ public final class Game {
         } else if (pose != null && now - poseT < POSE_HOLD_S) {
             status = Status.HOLDING;
             tick(now);
+            Pose p = motion.predict(now, POSE_HOLD_S);           // flying on through a blurred gate still counts
+            if (p != null) fly(p.position(), now);
         } else {
             pose = null;
             status = Status.LOST;
@@ -229,7 +236,16 @@ public final class Game {
 
     public synchronized List<Double> laps() { return new ArrayList<>(laps); }
 
+    /** The pose carried forward to {@code now} (the detection is older than the frame being drawn). */
+    private Pose predicted(double now) {
+        Pose p = motion.predict(now, POSE_HOLD_S);
+        return p != null ? p : pose;
+    }
+
     private void say(String s, boolean good, double now) { toast = s; toastGood = good; toastT = now; }
+
+    /** A short message in the goggles (lens calibration and the like). */
+    public synchronized void notice(String s, boolean good, double now) { say(s, good, now); }
 
     /** Gate to fly next: 0 before the start; then 1, 2, ...; then 0 (the finish). */
     private int nextGate() {
