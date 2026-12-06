@@ -318,6 +318,7 @@ final class MrScreen {
         tile(tiles, "🏆", T.s("Records", "기록"), has, () -> a.showBoard(n, a.records(n)));
         tile(tiles, "📡", T.s("Send", "보내기"), has && CourseLoader.isMine(n), () -> a.sendCourse(n));
         tile(tiles, "📥", T.s("Receive", "받기"), true, () -> a.receiveCourses(this::render));
+        tile(tiles, "🖨", T.s("Print", "인쇄"), has, () -> printMenu(n));
         body.addView(tiles);
         if (has && !CourseLoader.isMine(n)) hint(T.s("Built-in courses are on every phone: only your own ★ courses need sending.",
                 "기본 코스는 모든 폰에 있어서, 보내기는 내가 만든 ★ 코스만 돼요."));
@@ -422,6 +423,7 @@ final class MrScreen {
         tile(tiles, "🏆", T.s("Records", "기록"), true, () -> a.showBoard(n, ms.game.records()));
         tile(tiles, "🗺", T.s("Forget map", "맵 지우기"), a.mapped(n) > 0, () -> a.forgetMap(ms, this::render));
         tile(tiles, "🔭", T.s("Forget lens", "렌즈 초기화"), a.lensCalibrated(), () -> a.forgetLens(this::render));
+        tile(tiles, "🖨", T.s("Print", "인쇄"), true, () -> printMenu(n));
         body.addView(tiles);
         hint(T.s("Course and mode change after stopping the goggles.", "코스와 모드는 고글 송출을 멈춘 뒤에 바꿀 수 있어요."));
     }
@@ -488,6 +490,43 @@ final class MrScreen {
         StringBuilder b = new StringBuilder();
         for (Lobby.Pilot p : l.rivals(now())) b.append(p.id).append(',');
         return b.toString();
+    }
+
+    // ---- printing
+
+    /** Markers of the course at true size (with how many pages), or the lens board. */
+    private void printMenu(String name) {
+        Course c = name == null ? null : load(name);
+        if (c == null) return;
+        if (!MrSession.loadOpenCv()) { a.tell("Printing needs OpenCV, which this phone's CPU lacks.", "이 폰 CPU에서는 OpenCV가 없어 인쇄할 수 없어요."); return; }
+        int n = c.markerList().size();
+        int[] ids = new int[n];
+        double[] sz = new double[n];
+        java.util.TreeSet<Integer> cm = new java.util.TreeSet<>();
+        for (int i = 0; i < n; i++) { ids[i] = c.markerList().get(i).id; sz[i] = c.markerList().get(i).size; cm.add((int) Math.round(sz[i] * 100)); }
+        int pages = new com.devilcg.goggles2bridge.mr.PrintPlan(ids, sz, 210, 297).pages.size();
+        StringBuilder sizes = new StringBuilder();
+        for (int v : cm) sizes.append(sizes.length() == 0 ? "" : " / ").append(v).append(" cm");
+        StringBuilder idList = new StringBuilder();
+        for (int i = 0; i < n; i++) idList.append(i == 0 ? "#" : ", #").append(ids[i]);
+        String msg = T.f("%d markers (%s) · black square %s · %d A4 pages.\n\n"
+                        + "• Print at 100%% / actual size (not \"fit to page\"); each page has a 10 cm ruler to check.\n"
+                        + "• Matte paper, laid flat (foam board is best). Keep the white edge.\n"
+                        + "• Markers bigger than A4 come in pieces: cut on the dashed lines and tape in order.\n"
+                        + "• Place them roughly as on the course map, then measure the marker map.",
+                "마커 %d장 (%s) · 검은 사각형 %s · A4 %d쪽\n\n"
+                        + "• 100%%(실제 크기)로 인쇄하세요. \"페이지에 맞춤\"은 끄기. 쪽마다 10cm 자가 있어요.\n"
+                        + "• 무광 종이, 평평하게(폼보드가 제일 좋아요). 흰 테두리는 자르지 마세요.\n"
+                        + "• A4보다 큰 마커는 조각으로 나와요. 점선대로 잘라 순서대로 붙이세요.\n"
+                        + "• 코스 지도 보고 대충 놓은 뒤 마커 맵을 측정하면 돼요.",
+                n, idList, sizes, pages);
+        new android.app.AlertDialog.Builder(a)
+                .setTitle(T.s("🖨 Print · ", "🖨 인쇄 · ") + c.title)
+                .setMessage(msg)
+                .setPositiveButton(T.s("Print markers", "마커 인쇄"), (d, w) -> com.devilcg.goggles2bridge.mr.MarkerPrint.markers(a, c))
+                .setNeutralButton(T.s("Lens board", "렌즈 보정 보드"), (d, w) -> com.devilcg.goggles2bridge.mr.MarkerPrint.lensBoard(a))
+                .setNegativeButton(T.s("Cancel", "취소"), null)
+                .show();
     }
 
     // ---- setup rows
@@ -559,6 +598,8 @@ final class MrScreen {
         List<Runnable> acts = new ArrayList<>();
         items.add(mine ? T.s("✎ Edit", "✎ 편집") : T.s("✎ Edit a copy", "✎ 복사해서 편집"));
         acts.add(() -> { dlg.dismiss(); a.editCourse(name); });
+        items.add(T.s("🖨 Print markers", "🖨 마커 인쇄"));
+        acts.add(() -> printMenu(name));
         items.add(T.s("🏆 Records", "🏆 기록"));
         acts.add(() -> a.showBoard(name, a.records(name)));
         if (mine) {

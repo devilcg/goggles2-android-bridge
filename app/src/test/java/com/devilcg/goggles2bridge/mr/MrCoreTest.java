@@ -701,6 +701,28 @@ public class MrCoreTest {
         assertEquals(Game.Phase.PRACTICE, g.snapshot(t[0]).phase); // ready for another run
     }
 
+    @Test public void printPlanPutsMarkersOnPagesAndTilesBigOnes() {
+        PrintPlan p = new PrintPlan(new int[]{0, 1, 7}, new double[]{0.2, 0.1, 0.5}, 210, 297);
+        // 20 cm: a full white cell (26.7 cm) does not fit, half a cell (23.3 cm): 2 x 1 tiles; 10 cm: one page;
+        // 50 cm (58.3 cm): 4 cols x 3 rows
+        assertEquals(190, p.areaW, 1e-9);
+        assertEquals(253, p.areaH, 1e-9);
+        int one = 0, zero = 0, seven = 0;
+        for (PrintPlan.Page g : p.pages) { if (g.id == 0) zero++; if (g.id == 1) one++; if (g.id == 7) seven++; }
+        assertEquals(1, one);
+        assertEquals(2, zero);
+        assertEquals(12, seven);
+        assertFalse(p.pages.get(2).tiled());
+        assertEquals(200 * 14 / 12.0, p.pages.get(0).wholeMm, 1e-9);
+        assertEquals(100 * 8 / 6.0, p.pages.get(2).wholeMm, 1e-9);           // the 10 cm one keeps a full cell
+        PrintPlan small = new PrintPlan(new int[]{3}, new double[]{0.14}, 210, 297);
+        assertEquals(1, small.pages.size());                       // 14 cm markers (18.7 cm) fit one A4 page
+        boolean[][] c = PrintPlan.cells(new int[]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
+        for (int i = 0; i < 6; i++) { assertTrue(c[0][i]); assertTrue(c[5][i]); assertTrue(c[i][0]); assertTrue(c[i][5]); }
+        assertFalse(c[1][1]);                                       // a white bit
+        assertTrue(c[1][2]);
+    }
+
     private static int count(boolean[] b) {
         int n = 0;
         for (boolean x : b) if (x) n++;
