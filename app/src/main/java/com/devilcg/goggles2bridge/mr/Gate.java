@@ -96,4 +96,22 @@ public final class Gate {
     }
 
     void resetCrossing() { lastSide = null; }
+
+    /** How far from the middle of the opening the camera is: 0 dead centre, 1 at the edge (NaN for a flag). */
+    double offCentre(double[] cam) {
+        double[] d = V.sub(cam, base);
+        double s = V.dot(d, u);
+        switch (type) {
+            case "flag": return Double.NaN;
+            case "double": return Math.max(Math.abs(s), Math.abs(cam[2] - zcTop)) / (size / 2);
+            case "cube": case "square": return Math.max(Math.abs(s), Math.abs(cam[2] - zc)) / (size / 2);
+            case "frame": return Math.max(Math.abs(s) / (w / 2), Math.abs(cam[2] - zc) / (h / 2));
+            default: return Math.hypot(s, cam[2] - zc) / (size / 2);
+        }
+    }
+
+    /** The gate's main size (m) and its facing, for effects. */
+    public double size() { return "frame".equals(type) ? Math.max(w, h) : size; }
+    public double[] normal() { return n.clone(); }
+    public double[] across() { return u.clone(); }
 }

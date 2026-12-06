@@ -413,6 +413,7 @@ public class MrCoreTest {
         assertNotNull(s.ghost);
         assertEquals(rec.bestLap(), s.courseRecord, 1e-9);
         List<Game.Sound> snd = game.sounds();
+        snd.removeIf(x -> x == Game.Sound.PERFECT || x == Game.Sound.COIN);
         assertEquals(Game.Sound.GO, snd.get(0));
         assertEquals(Game.Sound.GATE, snd.get(1));
         assertEquals(Game.Sound.BEST, snd.get(snd.size() - 1));
@@ -653,6 +654,51 @@ public class MrCoreTest {
         assertEquals("my_big", got.name);
         for (byte[] p : pk) assertNull(asm.add(p, p.length));      // offered once
         assertNull(asm.add(new byte[]{1, 2, 3}, 3));
+    }
+
+    @Test public void coinsPerfectCombosAndTimeAttack() {
+        Course c = room();
+        Records rec = new Records();
+        Game g = new Game(c, 0, -1, rec);                        // arcade
+        double[] t = {0};
+        Game.Snapshot s = g.snapshot(t[0]);
+        assertTrue(s.arcade);
+        assertTrue(Double.isNaN(s.timeLeft));
+        assertTrue(g.coins().length > 5);
+        fly(g, c, 0, t);                                           // start: the clock runs
+        s = g.snapshot(t[0]);
+        assertEquals(Game.ARCADE_START_S, s.timeLeft, 2.0);
+        assertEquals(200, s.score);                                // dead centre: perfect (100 + 100) x1
+        // fly along some coins
+        for (int i = 0; i < 3; i++) {
+            t[0] += 0.1;
+            g.update(lookingForward(g.coins()[i]), new int[]{0}, t[0]);
+        }
+        s = g.snapshot(t[0]);
+        assertEquals(3, s.coinsLap);
+        int before = s.score, combo = s.combo;
+        assertTrue(before >= 230);
+        fly(g, c, s.passed.length > 1 && s.passed[1] ? 2 : 1, t);   // the next gate within 4.5 s: the combo grows
+        s = g.snapshot(t[0]);
+        assertEquals(combo + 1, s.combo);
+        assertTrue(s.score >= before + 200 * s.combo);
+        assertTrue(s.bursts.isEmpty());                            // bursts fade in 0.7 s
+        List<Game.Sound> snd = g.sounds();
+        assertTrue(snd.contains(Game.Sound.COIN));
+        assertTrue(snd.contains(Game.Sound.PERFECT));
+        double left = s.timeLeft;
+        assertTrue(left > Game.ARCADE_START_S - 3);                 // the gate gave time back
+        // time runs out: ticks, then TIME UP and a high score
+        int score = s.score;
+        for (double e = 0; e < left + 0.5; e += 0.25) { t[0] += 0.25; g.update(lookingForward(new double[]{3, 3, 0.5}), new int[]{0}, t[0]); }
+        s = g.snapshot(t[0]);
+        assertEquals(Game.Phase.FINISHED, s.phase);
+        assertEquals(1, s.arcadeRank);
+        assertEquals(score, rec.bestScore());
+        assertTrue(g.sounds().contains(Game.Sound.TIMEUP));
+        assertEquals(score, Records.load(rec.save()).bestScore());
+        t[0] += Game.RESULT_S + 0.1;
+        assertEquals(Game.Phase.PRACTICE, g.snapshot(t[0]).phase); // ready for another run
     }
 
     private static int count(boolean[] b) {

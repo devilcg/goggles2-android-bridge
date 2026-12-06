@@ -321,6 +321,10 @@ public final class MrRenderer {
             }
         }
         if (s.ghost != null) ghost(pose, s.ghost, GHOST, 1f);
+        double[][] coins = game.coins();
+        double spin = now() * 5;
+        for (int i = 0; i < coins.length && i < s.coinTaken.length; i++) if (!s.coinTaken[i]) coin(pose, coins[i], spin + i * 0.7);
+        for (Game.Burst b : s.bursts) burst(pose, b, now() - b.t);
         double tn = now();
         for (Lobby.Pilot p : pilots) {
             if (tn - p.posT > 1.0) continue;                 // not tracked lately: not drawn
@@ -355,6 +359,59 @@ public final class MrRenderer {
         }
         disc(t, px[0], px[1], r * 0.32, new float[]{1f, 0.94f, 1f, 0.75f});
         pieces.add(new Piece(c[2], t.v, t.n));
+    }
+
+    static final float[] GOLD_RIM = {0.78f, 0.45f, 0.02f, 1f}, GOLD_FACE = {1f, 0.80f, 0.15f, 1f}, GOLD_HI = {1f, 0.97f, 0.7f, 1f};
+
+    /** A gold coin turning about the vertical. */
+    private void coin(Pose pose, double[] w, double phase) {
+        double[] c = V.add(V.mv(pose.R, w), pose.t);
+        if (c[2] < 0.12) return;
+        double[] px = cam.toPixel(c);
+        double r = cam.fx * 0.055 / c[2];
+        if (r < 1.5 || px[0] < -r || px[1] < -r || px[0] > detW + r || px[1] > detH + r) return;
+        double sx = Math.max(0.12, Math.abs(Math.cos(phase)));
+        Tri t = new Tri();
+        oval(t, px[0], px[1], r * 1.6, r * 1.6, new float[]{1f, 0.85f, 0.2f, 0.13f});      // glow
+        oval(t, px[0], px[1], r * sx, r, GOLD_RIM);
+        oval(t, px[0], px[1], r * sx * 0.78, r * 0.78, GOLD_FACE);
+        oval(t, px[0] - r * sx * 0.2, px[1] - r * 0.25, r * sx * 0.22, r * 0.3, GOLD_HI);
+        pieces.add(new Piece(c[2], t.v, t.n));
+    }
+
+    private static void oval(Tri t, double x, double y, double rx, double ry, float[] col) {
+        int n = 12;
+        for (int k = 0; k < n; k++) {
+            double a0 = 2 * Math.PI * k / n, a1 = 2 * Math.PI * (k + 1) / n;
+            t.tri(new double[]{x, y}, new double[]{x + Math.cos(a0) * rx, y + Math.sin(a0) * ry},
+                    new double[]{x + Math.cos(a1) * rx, y + Math.sin(a1) * ry}, col);
+        }
+    }
+
+    /** A passed gate: a ring growing out of its opening, and sparks flying off it, fading in 0.7 s. */
+    private void burst(Pose pose, Game.Burst b, double age) {
+        if (age < 0 || age > 0.7) return;
+        double k = age / 0.7, rad = b.size * (0.45 + 0.9 * k);
+        float alpha = (float) (1 - k);
+        float[] col = b.perfect ? new float[]{1f, 0.85f, 0.25f, alpha} : new float[]{0.2f, 0.95f, 1f, alpha};
+        double[] up = {0, 0, 1};
+        int n = 24;
+        double[][] ring = new double[n][];
+        for (int i = 0; i < n; i++) {
+            double a = 2 * Math.PI * i / n;
+            ring[i] = V.add(b.centre, V.add(V.mul(b.across, Math.cos(a) * rad), V.mul(up, Math.sin(a) * rad)));
+        }
+        GateModel.Prim p = GateModel.Prim.neon(ring, col, 0.02 * (1 - k * 0.5));
+        for (int i = 0; i < n; i++) segment(pose, p, ring[i], ring[(i + 1) % n]);
+        if (b.perfect) {                                 // sparks
+            GateModel.Prim sp = GateModel.Prim.neon(null, new float[]{1f, 1f, 0.8f, alpha}, 0.012);
+            for (int i = 0; i < 12; i++) {
+                double a = 2 * Math.PI * i / 12 + 0.3;
+                double[] dir = V.add(V.mul(b.across, Math.cos(a)), V.mul(up, Math.sin(a)));
+                double r0 = b.size * (0.5 + 1.4 * k), r1 = r0 + b.size * 0.25;
+                segment(pose, sp, V.add(b.centre, V.mul(dir, r0)), V.add(b.centre, V.mul(dir, r1)));
+            }
+        }
     }
 
     private static void disc(Tri t, double x, double y, double r, float[] col) {

@@ -24,6 +24,9 @@ public final class GateModel {
         Prim(int kind, double[][] pts, float[] rgba, double width, float glow, boolean closed) {
             this.kind = kind; this.pts = pts; this.rgba = rgba; this.width = width; this.glow = glow; this.closed = closed;
         }
+
+        /** A neon line (effects). */
+        static Prim neon(double[][] pts, float[] rgba, double width) { return new Prim(LINE, pts, rgba, width, 1f, true); }
     }
 
     // colours (r, g, b)

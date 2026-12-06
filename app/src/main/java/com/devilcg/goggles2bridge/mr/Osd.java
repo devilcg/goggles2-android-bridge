@@ -107,6 +107,7 @@ public final class Osd {
         minimap(s, sc0);
         inWorld(s, sc0);
         pills(s);
+        score(s);
         clock(s);
         if (sc0 != null && !sc0.standings.isEmpty() && s.phase != Game.Phase.FINISHED) standings(s, sc0);
         if (s.phase == Game.Phase.FINISHED) result(s, sc0);
@@ -336,7 +337,45 @@ public final class Osd {
         fancy(s.gatesDone + "/" + n, 246, H - 33, 34, 0xFF78F5FF, 0xFF00C8EB, 2.5f, false, Paint.Align.LEFT);
     }
 
+    /** Score, coins and the combo under the minimap; the last gate's points in the middle. */
+    private void score(Game.Snapshot s) {
+        float x1 = mx0 + mw, y = my0 + mh + 12;
+        pill(mx0, y, x1, y + 46, 23, PILL);
+        plain("SCORE", mx0 + 20, y + 30, 14, 0x99FFFFFF, Paint.Align.LEFT);
+        fancy(String.format(Locale.US, "%,d", s.score), x1 - 18, y + 35, 30, Color.WHITE, 0xFFDCE4F0, 3, false, Paint.Align.RIGHT);
+        y += 54;
+        pill(mx0, y, mx0 + 108, y + 40, 20, PILL);
+        fill.setShader(null);
+        fill.setColor(0xFFC77700);
+        c.drawCircle(mx0 + 24, y + 20, 12, fill);
+        fill.setColor(0xFFFFD23F);
+        c.drawCircle(mx0 + 24, y + 20, 9, fill);
+        fill.setColor(0xFFFFF4B0);
+        c.drawRect(mx0 + 22, y + 14, mx0 + 26, y + 26, fill);
+        fancy("×" + s.coinsLap, mx0 + 44, y + 31, 24, 0xFFFFEC78, 0xFFFF9600, 2.5f, false, Paint.Align.LEFT);
+        if (s.combo >= 2)
+            fancy("×" + Math.min(s.combo, 5) + " COMBO", x1 - 6, y + 32, 26, 0xFFFFC08A, ORANGE, 3, true, Paint.Align.RIGHT);
+        if (s.pop != null) {
+            boolean perfect = s.pop.startsWith("PERFECT");
+            fancy(s.pop, W / 2f, H / 2f + 120, perfect ? 40 : 30, perfect ? 0xFFFFEC78 : Color.WHITE, perfect ? 0xFFFF9600 : 0xFFA0FAFF,
+                    4, true, Paint.Align.CENTER);
+        }
+        if (s.arcade && s.phase != Game.Phase.FINISHED) {
+            pill(W / 2f - 120, H - 70, W / 2f + 120, H - 26, 22, PILL);
+            plain("TIME ATTACK" + (s.arcadeBest > 0 ? String.format(Locale.US, " · HI %,d", s.arcadeBest) : ""), W / 2f, H - 41, 16,
+                    0xFFE6C8FF, Paint.Align.CENTER);
+        }
+    }
+
     private void clock(Game.Snapshot s) {
+        if (s.arcade) {                                   // time left, red in the last seconds
+            double left = Double.isNaN(s.timeLeft) ? Game.ARCADE_START_S : s.timeLeft;
+            boolean low = left < 5 && !Double.isNaN(s.timeLeft);
+            fancy(String.format(Locale.US, "%.1f", left), W - 30, H - 26, 104, low ? 0xFFFFC8C8 : 0xFFFFEC78, low ? RED : 0xFFFF9600, 7,
+                    true, Paint.Align.RIGHT);
+            plain("TIME LEFT", W - 36, H - 128, 18, 0xCCFFFFFF, Paint.Align.RIGHT);
+            return;
+        }
         boolean race = s.raceLaps > 0;
         boolean running = race ? s.phase == Game.Phase.RACING || s.phase == Game.Phase.FINISHED : s.started;
         String t = running ? time(race ? s.raceTime : s.lapTime) : "0.00";
@@ -377,7 +416,25 @@ public final class Osd {
         }
     }
 
+    /** Arcade run over: score, coins, the high score. */
+    private void arcadeResult(Game.Snapshot s) {
+        float w = 460, h = 300, x0 = W / 2f - w / 2, y0 = 110;
+        pill(x0, y0, x0 + w, y0 + h, 26, 0xE00C0E14);
+        fancy("TIME UP", W / 2f, y0 + 62, 50, 0xFFFFC8C8, RED, 5, true, Paint.Align.CENTER);
+        fancy(String.format(Locale.US, "%,d", s.score), W / 2f, y0 + 146, 72, 0xFFFFEC78, 0xFFFF9600, 6, true, Paint.Align.CENTER);
+        plain("POINTS", W / 2f, y0 + 176, 16, 0x99FFFFFF, Paint.Align.CENTER);
+        plain(String.format(Locale.US, "COINS %d   ·   HIGH SCORE %,d", s.coins, Math.max(s.arcadeBest, s.score)), W / 2f, y0 + 214, 20,
+                Color.WHITE, Paint.Align.CENTER);
+        if (s.arcadeRank == 1)
+            fancy("NEW HIGH SCORE!", W / 2f, y0 + 266, 32, 0xFFEBD7FF, VIOLET, 3.5f, true, Paint.Align.CENTER);
+        else if (s.arcadeRank > 0)
+            plain("#" + s.arcadeRank + " ON THIS COURSE", W / 2f, y0 + 262, 20, 0xFFE6C8FF, Paint.Align.CENTER);
+        plain(String.format(Locale.US, "AGAIN IN %d · FLY THROUGH START", (int) Math.ceil(s.resultLeft)), W / 2f, y0 + h + 34, 17,
+                0xCCFFFFFF, Paint.Align.CENTER);
+    }
+
     private void result(Game.Snapshot s, Scene sc0) {
+        if (s.arcade) { arcadeResult(s); return; }
         if (sc0 != null && sc0.standings.size() > 1) { raceOrder(s, sc0); return; }
         int n = s.lapTimes.length;
         int nb = Math.min(5, s.raceBoard.length);

@@ -185,6 +185,10 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
   are in view at a time. The app works out where they really are and fits the course onto them; once every course
   marker is joined for 3 s it is saved for that course. Extra markers (other ids of the 4x4_50 set, same size) join
   the map too and widen the tracked area. The message after saving says how far each marker is from the plan.
+- **Arcade touches**: spinning gold **coins** along the racing line (a chime each, refilled every lap), **PERFECT**
+  for a pass through the middle, **×2 to ×5 combos** for gates in a row within 4.5 s, a neon ring and sparks bursting
+  from every gate passed, and a **score** on the right.
+- **Time attack**: 20 s on the clock, +3 s per gate (+4 s for a perfect one); TIME UP at zero; top-10 scores per course.
 - **Ghost race**: the best lap ever flown on the course flies again as a translucent violet ghost drone, in view and
   on the minimap. Beat it and your lap becomes the new ghost.
 - **Sound**: an original 8-bit chiptune soundtrack (faster on the final lap), the 3-2-1 countdown beeps and GO, gate

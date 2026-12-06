@@ -85,8 +85,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private Step sourceStep, mrStep, gogglesStep;
     private String mrCourse;            // null: MR gates off
     private int mrLaps;                 // 0: practice, else a race of that many laps
-    private static final String[] MODES = {"Practice · free laps", "Race · 3 laps (3-2-1 start)", "Race · 5 laps (3-2-1 start)"};
-    private static final int[] MODE_LAPS = {0, 3, 5};
+    private static final String[] MODES = {"Practice · free laps", "Race · 3 laps (3-2-1 start)", "Race · 5 laps (3-2-1 start)",
+            "Time attack · arcade (every gate adds time)"};
+    private static final int[] MODE_LAPS = {0, 3, 5, -1};
     private int lens;
     private MrSession mrSession;
     private TextView clock, hint, logView, logToggle, vFps, vMbps, vStep, vKey, vP, vDropped, budgetText;
@@ -1110,6 +1111,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
             for (int i = 0; i < l.size(); i++)
                 b.append(String.format(Locale.US, "  %2d.  %7.2f s   %s\n", i + 1, l.get(i).time, df.format(new java.util.Date(l.get(i).when))));
         }
+        List<Records.Entry> sc = r.scores();
+        if (!sc.isEmpty()) b.append("\nTime attack\n");
+        for (int i = 0; i < sc.size(); i++)
+            b.append(String.format(Locale.US, "  %2d.  %,7d pts   %s\n", i + 1, (int) sc.get(i).time, df.format(new java.util.Date(sc.get(i).when))));
         if (!Double.isNaN(r.ghostTime())) b.append(String.format(Locale.US, "\nGhost: the %.2f s lap", r.ghostTime()));
         new AlertDialog.Builder(this)
                 .setTitle("Leaderboard · " + course)
@@ -1145,7 +1150,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         }
         boolean calibrated = prefs.getString(calibKey(), null) != null;
         int mapped = MarkerMap.load(prefs.getString("map_" + mrCourse, null)).size();
-        line = (mrLaps > 0 ? "Race · " + mrLaps + " laps" : "Practice") + " · lens " + (calibrated ? "calibrated" : LENSES[lens].equals("Auto")
+        line = (mrLaps > 0 ? "Race · " + mrLaps + " laps" : mrLaps < 0 ? "Time attack" : "Practice") + " · lens " + (calibrated ? "calibrated" : LENSES[lens].equals("Auto")
                 ? "auto" : LENSES[lens]) + " · " + line;
         line = (mapped > 0 ? "Measured map · " + mapped + " markers · " : "") + line;
         if (bridge != null && mrSession != null) line = "Live · tap: restart, lens, marker map, sound, Wi-Fi race, leaderboard\n" + line;
