@@ -63,6 +63,8 @@ public final class Game {
         public final String placing;              // placement mode: the gate / obstacle type to drop, else null
         public final double placeHold;            // 0..1 while hovering still, 1 = dropped
         public final int placed;                  // dropped in this placement session
+        public final double gold, silver;         // star times of the course (s)
+        public final int stars;                   // stars earned on this course (best lap ever)
 
         Snapshot(Game g, double now, boolean[] passed, int done) {
             this.pose = g.status == Status.LOST ? null : g.predicted(now);
@@ -117,6 +119,10 @@ public final class Game {
             this.placing = g.placing;
             this.placeHold = g.placing == null || g.hoverSince < 0 ? 0 : Math.min(1, (now - g.hoverSince) / PLACE_HOLD_S);
             this.placed = g.placed;
+            double[] goals = g.goals();
+            this.gold = goals[0];
+            this.silver = goals[1];
+            this.stars = Stars.count(g.course, g.records.bestLap());
         }
 
         /** HUD lines for a plain text display (tests, logs). */
@@ -369,6 +375,8 @@ public final class Game {
             newTrail(cam);
             lapRank = records.addLap(last, System.currentTimeMillis());
             boolean courseRecord = lapRank == 1 && !Double.isNaN(courseBest);
+            int starsBefore = Stars.count(course, courseBest), starsNow = Stars.count(course, records.bestLap());
+            String starToast = starsNow > starsBefore ? (starsNow == 3 ? "★★★ GOLD!" : starsNow == 2 ? "★★ SILVER!" : "★ FIRST STAR!") : null;
             course.restart();
             g = course.gates;
             g.get(0).passed = true;
@@ -388,15 +396,15 @@ public final class Game {
                 }
                 lap++;
                 lapStart = now;
-                say(lap == raceLaps ? "FINAL LAP" : courseRecord ? "COURSE RECORD" : pb ? "BEST LAP" : "LAP",
+                say(lap == raceLaps ? "FINAL LAP" : starToast != null ? starToast : courseRecord ? "COURSE RECORD" : pb ? "BEST LAP" : "LAP",
                         pb || lap == raceLaps, now);
-                sound(lap == raceLaps ? Sound.FINAL : courseRecord ? Sound.RECORD : pb ? Sound.BEST : Sound.LAP);
+                sound(lap == raceLaps ? Sound.FINAL : starToast != null ? Sound.STAR : courseRecord ? Sound.RECORD : pb ? Sound.BEST : Sound.LAP);
                 return;
             }
             lap++;
             lapStart = now;
-            say(courseRecord ? "COURSE RECORD" : pb ? "BEST LAP" : "LAP", pb, now);
-            sound(courseRecord ? Sound.RECORD : pb ? Sound.BEST : Sound.LAP);
+            say(starToast != null ? starToast : courseRecord ? "COURSE RECORD" : pb ? "BEST LAP" : "LAP", pb, now);
+            sound(starToast != null ? Sound.STAR : courseRecord ? Sound.RECORD : pb ? Sound.BEST : Sound.LAP);
         }
     }
 
@@ -439,6 +447,15 @@ public final class Game {
     }
 
     public double[][] coins() { return coins; }
+
+    private double[] goals;
+    private int goalsVersion = -1;
+
+    /** The course's star times, worked out again when the course changes. */
+    double[] goals() {
+        if (goals == null || goalsVersion != course.version) { goals = Stars.goals(course); goalsVersion = course.version; }
+        return goals;
+    }
 
     /** Gates were added while flying: new coins along the new line, the lap starts over. */
     public synchronized void courseChanged() {

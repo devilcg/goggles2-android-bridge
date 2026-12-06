@@ -180,7 +180,7 @@ public class MrCoreTest {
         assertEquals(1, s.next);
         assertEquals(1, s.gatesDone);                                  // the start gate of the new lap
         assertEquals(s.best, s.last, 1e-9);
-        assertEquals("BEST LAP", s.toast);
+        assertEquals("★ FIRST STAR!", s.toast);                         // the first lap of a course earns its first star
         for (int i = 1; i < c.gates().size(); i++) fly(game, c, i, t);
         fly(game, c, 0, t);
         s = game.snapshot(t[0]);
@@ -416,7 +416,7 @@ public class MrCoreTest {
         snd.removeIf(x -> x == Game.Sound.PERFECT || x == Game.Sound.COIN);
         assertEquals(Game.Sound.GO, snd.get(0));
         assertEquals(Game.Sound.GATE, snd.get(1));
-        assertEquals(Game.Sound.BEST, snd.get(snd.size() - 1));
+        assertEquals(Game.Sound.STAR, snd.get(snd.size() - 1));          // the first lap: its first star
         assertTrue(game.sounds().isEmpty());
 
         // a race on the same records: 3-2-1 beeps, GO, final lap music, finish on the board
@@ -834,6 +834,42 @@ public class MrCoreTest {
         for (int i = 0; i < 25; i++) { t[0] += 0.1; g.update(lookingForward(new double[]{3, 3, 0.9}), new int[]{0}, t[0]); }
         assertEquals(0.9, c.gates().get(0).centre()[2], 0.02);
         g.placing(null);
+    }
+
+    @Test public void starsAndCampaignUnlocks() {
+        Course c = room();
+        double[] g = Stars.goals(c);
+        assertTrue(g[0] >= 1 && g[1] >= g[0] + 0.5);
+        assertEquals(0, Stars.count(c, Double.NaN));
+        assertEquals(3, Stars.count(c, g[0]));
+        assertEquals(2, Stars.count(c, g[1]));
+        assertEquals(1, Stars.count(c, g[1] + 5));
+        c.gold = 4; c.silver = 6;                                        // from the course file
+        assertEquals(2, Stars.count(c, 5));
+        int before = new Track(c).pts.length;
+        c.setObstacles(java.util.Arrays.asList(new Obstacle.Spec("bar", 0, 0, 0, Double.NaN, Double.NaN, Double.NaN)));
+        assertEquals(before, new Track(c).pts.length);
+        assertEquals(10, Stars.CAMPAIGN.length);
+        assertEquals(4, Stars.level("room_gauntlet"));
+        int[] st = new int[10];
+        assertTrue(Stars.open(0, st));
+        assertFalse(Stars.open(1, st));
+        st[0] = 1;
+        assertTrue(Stars.open(1, st));
+        assertFalse(Stars.open(2, st));
+        assertEquals("★★☆", Stars.text(2));
+        // a first lap gives a star: FIRST STAR in the goggles
+        Course r = room();
+        Records rec = new Records();
+        Game game = new Game(r, 0, 0, rec);
+        double[] t = {0};
+        fly(game, r, 0, t);
+        for (int i = 1; i < r.gates().size(); i++) fly(game, r, i, t);
+        fly(game, r, 0, t);
+        Game.Snapshot s = game.snapshot(t[0]);
+        assertTrue(s.stars >= 1);
+        assertTrue(s.toast.startsWith("★"));
+        assertTrue(game.sounds().contains(Game.Sound.STAR));
     }
 
     private static int count(boolean[] b) {

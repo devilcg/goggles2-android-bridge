@@ -157,6 +157,10 @@ final class MrScreen {
             List<String> p = new ArrayList<>();
             List<Integer> k = new ArrayList<>();
             p.add(modeName(a.mrLaps())); k.add(1);
+            int st = com.devilcg.goggles2bridge.mr.Stars.count(c, a.records(name).bestLap());
+            int lv = com.devilcg.goggles2bridge.mr.Stars.level(name);
+            if (lv >= 0 || st > 0) { p.add((lv >= 0 ? T.f("Lv %d ", "%d레벨 ", lv + 1) : "") + com.devilcg.goggles2bridge.mr.Stars.text(st)); k.add(1); }
+            if (!c.obstacles().isEmpty()) { p.add(T.f("⚠ %d obstacles", "⚠ 장애물 %d", c.obstacles().size())); k.add(1); }
             if (a.mapped(name) > 0) { p.add(T.s("Map measured", "맵 실측")); k.add(2); }
             if (a.lensCalibrated()) { p.add(T.s("Lens ✓", "렌즈 ✓")); k.add(2); }
             if (a.prefs().getBoolean("mrMulti", false)) { p.add(T.s("Wi-Fi race", "와이파이 레이스")); k.add(2); }
@@ -255,6 +259,23 @@ final class MrScreen {
         }
 
         section(T.s("Course", "코스"));
+        boolean camp = a.prefs().getBoolean("mrCampaign", true);
+        LinearLayout tabs = new LinearLayout(a);
+        tabs.setPadding(dp(18), 0, dp(18), dp(10));
+        for (int i = 0; i < 2; i++) {
+            final boolean c = i == 0;
+            boolean sel = c == camp;
+            TextView t = text(c ? T.s("🏆 Campaign", "🏆 캠페인") : T.s("All courses", "전체 코스"), 14, sel ? INK : 0xFFCFCDD4, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(10), dp(9), dp(10), dp(9));
+            t.setBackground(ripple(round(sel ? ORANGE : CARD, 18, 0)));
+            t.setOnClickListener(v -> { a.prefs().edit().putBoolean("mrCampaign", c).apply(); render(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            tabs.addView(t, lp);
+        }
+        body.addView(tabs);
+        if (camp) campaign(on);
         HorizontalScrollView hs = new HorizontalScrollView(a);
         hs.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(a);
@@ -272,9 +293,9 @@ final class MrScreen {
             row.addView(v);
         }
         row.addView(newCard());
-        body.addView(hs);
+        if (!camp) body.addView(hs);
         final View s = sel;
-        if (s != null) hs.post(() -> hs.smoothScrollTo(Math.max(0, s.getLeft() - dp(18)), 0));
+        if (s != null && !camp) hs.post(() -> hs.smoothScrollTo(Math.max(0, s.getLeft() - dp(18)), 0));
 
         Course cur = on && a.mrCourse() != null ? load(a.mrCourse()) : null;
         if (cur != null) {
@@ -508,6 +529,76 @@ final class MrScreen {
         for (Lobby.Pilot p : l.heard(now())) b.append(p.id).append(':').append(p.channel).append(',');
         b.append(l.me.channel);
         return b.toString();
+    }
+
+    // ---- campaign
+
+    /** Ten room levels on the same four markers: stars, targets, locks. */
+    private void campaign(boolean on) {
+        String[] lv = com.devilcg.goggles2bridge.mr.Stars.CAMPAIGN;
+        int[] stars = new int[lv.length];
+        Course[] cs = new Course[lv.length];
+        int total = 0;
+        for (int i = 0; i < lv.length; i++) {
+            cs[i] = load(lv[i]);
+            if (cs[i] == null) continue;
+            stars[i] = com.devilcg.goggles2bridge.mr.Stars.count(cs[i], a.records(lv[i]).bestLap());
+            total += stars[i];
+        }
+        LinearLayout box = list();
+        LinearLayout head = new LinearLayout(a);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(dp(14), dp(12), dp(14), dp(10));
+        head.addView(text(T.f("Room campaign  ·  ⭐ %d / %d", "방 캠페인  ·  ⭐ %d / %d", total, lv.length * 3), 16, TEXT, true));
+        TextView h = text(T.s("All levels use the same four 20 cm markers (print them once). One star for a lap, two and three for the target times. "
+                        + "A level opens with a star on the one before.",
+                "모든 레벨이 같은 20cm 마커 4장을 써요(한 번만 인쇄). 한 바퀴 돌면 별 1개, 목표 시간 안이면 2·3개. 앞 레벨에서 별을 따면 다음 레벨이 열려요."),
+                12, MUTED, false);
+        h.setLineSpacing(dp(2), 1f);
+        h.setPadding(0, dp(4), 0, 0);
+        head.addView(h);
+        box.addView(head);
+        for (int i = 0; i < lv.length; i++) {
+            if (cs[i] == null) continue;
+            final String name = lv[i];
+            final Course c = cs[i];
+            boolean open = com.devilcg.goggles2bridge.mr.Stars.open(i, stars), picked = on && name.equals(a.mrCourse());
+            View div = new View(a);
+            div.setBackgroundColor(LINE);
+            box.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            LinearLayout r = new LinearLayout(a);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(dp(12), dp(10), dp(14), dp(10));
+            if (picked) r.setBackgroundColor(0xFF221A14);
+            TextView num = text(open ? String.valueOf(i + 1) : "🔒", 14, picked ? INK : open ? TEXT : MUTED, true);
+            num.setGravity(Gravity.CENTER);
+            num.setBackground(round(picked ? ORANGE : CARD2, 50, 0));
+            r.addView(num, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            CourseThumb th = new CourseThumb(a);
+            th.setCourse(c);
+            th.setAlpha(open ? 1f : 0.35f);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(64), dp(42));
+            tl.leftMargin = dp(10);
+            r.addView(th, tl);
+            LinearLayout tx = new LinearLayout(a);
+            tx.setOrientation(LinearLayout.VERTICAL);
+            tx.setPadding(dp(12), 0, dp(6), 0);
+            String obs = c.obstacles().isEmpty() ? "" : "  ⚠" + c.obstacles().size();
+            tx.addView(text(c.title + obs, 14, open ? TEXT : MUTED, true));
+            double[] g = com.devilcg.goggles2bridge.mr.Stars.goals(c);
+            tx.addView(text(open ? T.f("★★ %.1f s  ·  ★★★ %.1f s", "★★ %.1f초  ·  ★★★ %.1f초", g[1], g[0])
+                    : T.f("Earn ★ on level %d to open", "%d레벨에서 별을 따면 열려요", i), 11, MUTED, false));
+            r.addView(tx, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            r.addView(text(com.devilcg.goggles2bridge.mr.Stars.text(stars[i]), 16, stars[i] > 0 ? 0xFFFFD166 : 0xFF4A4A52, true));
+            if (open) {
+                r.setBackground(ripple(picked ? new android.graphics.drawable.ColorDrawable(0xFF221A14) : null));
+                r.setOnClickListener(v -> { a.pickCourse(name); render(); });
+            } else {
+                r.setOnClickListener(v -> a.tell("Earn a star on the level before to open this one.", "앞 레벨에서 별을 1개 따면 열려요."));
+            }
+            box.addView(r);
+        }
+        body.addView(box, margins(18, 0, 18, 0));
     }
 
     // ---- placing gates by hovering

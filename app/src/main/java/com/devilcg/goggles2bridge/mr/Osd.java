@@ -422,8 +422,15 @@ public final class Osd {
             fancy("BEST " + time(s.best), W - 36, y, 26, 0xFFBEFFDC, GREEN, 3.5f, false, Paint.Align.RIGHT);
             y -= 34;
         }
-        if (!Double.isNaN(s.courseRecord) && !(s.courseRecord == s.best))
+        if (!Double.isNaN(s.courseRecord) && !(s.courseRecord == s.best)) {
             fancy("REC " + time(s.courseRecord), W - 36, y, 22, 0xFFEBD7FF, VIOLET, 3f, false, Paint.Align.RIGHT);
+            y -= 30;
+        }
+        if (s.raceLaps == 0 && !s.arcade && s.stars < 3) {   // the next star to fly for
+            double target = s.stars >= 2 ? s.gold : s.silver;
+            String st = s.stars >= 2 ? "★★★" : "★★";
+            fancy(st + " " + time(target), W - 36, y, 20, 0xFFFFEC78, 0xFFFF9600, 3f, false, Paint.Align.RIGHT);
+        }
     }
 
     /** Race finished: total, every lap (best in green), and when the next countdown comes. */
