@@ -82,6 +82,8 @@ public final class CourseEditorView extends View {
 
     static final int CYAN = 0xFF00E5FF, GOLD = 0xFFFFD166, SEL = 0xFFFF7A00;
 
+    public static int colourOf(String type) { return colour(type); }
+
     static int colour(String type) {
         switch (type) {
             case "ring": return 0xFFFF3DA8;
@@ -199,12 +201,15 @@ public final class CourseEditorView extends View {
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(14 * density);
             text.setColor(SEL);
-            c.drawText("Tap the floor to place: " + label(addType), getWidth() / 2f, 22 * density, text);
+            boolean ko = "ko".equals(java.util.Locale.getDefault().getLanguage());
+            c.drawText((ko ? "바닥을 탭해서 놓기: " : "Tap the floor to place: ") + label(addType), getWidth() / 2f, 22 * density, text);
         }
     }
 
     static String label(String type) {
-        for (int i = 0; i < CourseDraft.TYPES.length; i++) if (CourseDraft.TYPES[i].equals(type)) return CourseDraft.TYPE_LABELS[i];
+        boolean ko = "ko".equals(java.util.Locale.getDefault().getLanguage());
+        for (int i = 0; i < CourseDraft.TYPES.length; i++)
+            if (CourseDraft.TYPES[i].equals(type)) return ko ? CourseDraft.TYPE_LABELS_KO[i] : CourseDraft.TYPE_LABELS[i];
         return type;
     }
 

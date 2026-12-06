@@ -82,12 +82,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private UsbDevice receiverDevice;
     private boolean startAfterSource;   // the goggles step was pressed first: start once the source is ready
 
-    private Step sourceStep, mrStep, gogglesStep;
+    private Step sourceStep, gogglesStep;
+    private MrScreen mrScreen;
     private String mrCourse;            // null: MR gates off
     private int mrLaps;                 // 0: practice, else a race of that many laps
-    private static final String[] MODES = {"Practice · free laps", "Race · 3 laps (3-2-1 start)", "Race · 5 laps (3-2-1 start)",
-            "Time attack · arcade (every gate adds time)"};
-    private static final int[] MODE_LAPS = {0, 3, 5, -1};
     private int lens;
     private MrSession mrSession;
     private TextView clock, hint, logView, logToggle, vFps, vMbps, vStep, vKey, vP, vDropped, budgetText;
@@ -112,10 +110,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
                     else say("USB permission for the radio was not given: MR gates without its telemetry.");
                 } else if (d != null && d.getVendorId() == GogglesLink.VENDOR_ID) {
                     if (ok) begin(d);
-                    else { say("USB permission for the goggles was not given."); gogglesStep.set(Step.IDLE, "Goggles", "USB permission not given. Tap to try again."); }
+                    else { say("USB permission for the goggles was not given."); gogglesStep.set(Step.IDLE, T.s("Goggles", "고글"), T.s("USB permission not given. Tap to try again.", "USB 권한이 없어요. 탭해서 다시 시도하세요.")); }
                 } else {
                     if (ok) receiverReady(d);
-                    else { say("USB permission for the receiver was not given."); sourceStep.set(Step.ERROR, "Video source", "USB permission not given. Tap to try again."); }
+                    else { say("USB permission for the receiver was not given."); sourceStep.set(Step.ERROR, T.s("Video source", "영상 소스"), T.s("USB permission not given. Tap to try again.", "USB 권한이 없어요. 탭해서 다시 시도하세요.")); }
                 }
             } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(a) && d != null) {
                 MrSession ms = mrSession;
@@ -130,7 +128,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
                     receiverDevice = null;
                     if (bridge == null) {
                         kind = Kind.NONE;
-                        sourceStep.set(Step.IDLE, "Video source", "Receiver unplugged. Tap to connect.");
+                        sourceStep.set(Step.IDLE, T.s("Video source", "영상 소스"), T.s("Receiver unplugged. Tap to connect.", "수신기가 빠졌어요. 탭해서 연결하세요."));
                     }
                 }
             } else if (UsbManager.ACTION_USB_DEVICE_ATTACHED.equals(a) && TelemetryLink.isRadio(d)) {
@@ -161,15 +159,15 @@ public class MainActivity extends Activity implements Bridge.Listener {
         col.setPadding(dp(20), dp(12), dp(20), dp(28));
         col.addView(header());
 
-        sourceStep = new Step("1", "Video source", "Tap to connect the analog receiver (or the phone camera).", v -> connectSource());
-        mrStep = new Step("MR", "MR gates", "Off. Tap to pick a course.", v -> mrClick());
-        gogglesStep = new Step("2", "Goggles", "Tap to connect. Open More › DJI Virtual Flight on the goggles first.", v -> toggleGoggles());
+        sourceStep = new Step("1", T.s("Video source", "영상 소스"), T.s("Tap to connect the analog receiver (or the phone camera).", "탭해서 아날로그 수신기(또는 폰 카메라)를 연결하세요."), v -> connectSource());
+        mrScreen = new MrScreen(this);
+        gogglesStep = new Step("2", T.s("Goggles", "고글"), T.s("Tap to connect. Open More › DJI Virtual Flight on the goggles first.", "탭해서 연결. 먼저 고글에서 더보기 › DJI Virtual Flight를 여세요."), v -> toggleGoggles());
         col.addView(sourceStep.view, gap(20));
-        col.addView(mrStep.view, gap(12));
+        col.addView(mrScreen.card(), gap(12));
         col.addView(gogglesStep.view, gap(12));
         showMr();
 
-        hint = label("Phone → USB-C hub → receiver and goggles (goggles with a USB-A to USB-C cable).", 13, MUTED);
+        hint = label(T.s("Phone → USB-C hub → receiver and goggles (goggles with a USB-A to USB-C cable).", "폰 → USB-C 허브 → 수신기와 고글 (고글은 USB-A to USB-C 케이블로)."), 13, MUTED);
         hint.setLineSpacing(dp(3), 1f);
         hint.setPadding(dp(6), 0, dp(6), 0);
         col.addView(hint, gap(16));
@@ -275,7 +273,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         TextView title = label("Goggles Bridge", 26, TEXT);
         title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         titles.addView(title);
-        titles.addView(label("AERORUSH FPV  ·  analog → DJI Goggles 2", 13, MUTED));
+        titles.addView(label(T.s("AERORUSH FPV  ·  analog → DJI Goggles 2", "AERORUSH FPV  ·  아날로그 → DJI 고글 2"), 13, MUTED));
         row.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView gear = label("⚙", 24, MUTED);
         gear.setGravity(Gravity.CENTER);
@@ -317,7 +315,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
             picture = i;
             prefs.edit().putInt("picture", i).apply();
             kind = Kind.NONE;
-            sourceStep.set(Step.IDLE, "Video source", "Tap to connect.");
+            sourceStep.set(Step.IDLE, T.s("Video source", "영상 소스"), T.s("Tap to connect.", "탭해서 연결하세요."));
         });
         c.addView(picturePicker, gap(8));
         c.addView(caps("Resolution"), gap(14));
@@ -440,7 +438,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     // ---------------------------------------------------------------- helpers
 
-    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     private LinearLayout.LayoutParams gap(int topDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -511,29 +509,29 @@ public class MainActivity extends Activity implements Bridge.Listener {
      *  before it lets an app open one. */
     private void connectSource() {
         if (bridge != null) return;                      // stop first to change the source
-        if (picture == TEST) { sourceReady(Kind.TEST_PICTURE, "Test picture", "Moving bar and the latency clock."); return; }
+        if (picture == TEST) { sourceReady(Kind.TEST_PICTURE, T.s("Test picture", "테스트 화면"), T.s("Moving bar and the latency clock.", "움직이는 막대와 지연 시계.")); return; }
         if (needCamera()) return;
-        if (picture == BACK) { sourceReady(Kind.BACK_CAMERA, "Phone back camera", "Chosen in the developer panel."); return; }
-        if (picture == FRONT) { sourceReady(Kind.FRONT_CAMERA, "Phone front camera", "Chosen in the developer panel."); return; }
+        if (picture == BACK) { sourceReady(Kind.BACK_CAMERA, T.s("Phone back camera", "폰 후면 카메라"), T.s("Chosen in the developer panel.", "개발자 패널에서 선택함.")); return; }
+        if (picture == FRONT) { sourceReady(Kind.FRONT_CAMERA, T.s("Phone front camera", "폰 전면 카메라"), T.s("Chosen in the developer panel.", "개발자 패널에서 선택함.")); return; }
         UsbDevice r = UvcSource.find(usb);
         if (r != null) {
             receiverDevice = r;
-            sourceStep.set(Step.BUSY, "Video source", "Found " + UvcSource.name(r) + ". Allow USB access.");
+            sourceStep.set(Step.BUSY, T.s("Video source", "영상 소스"), T.s("Found ", "찾음: ") + UvcSource.name(r) + T.s(". Allow USB access.", ". USB 접근을 허용해 주세요."));
             if (usb.hasPermission(r)) receiverReady(r);
             else askUsb(r);
             return;
         }
         if (CameraSource.find(this, CameraSource.EXTERNAL) != null) {
-            sourceReady(Kind.USB_CAMERA, "USB camera", "Android offers a USB camera; used as the receiver.");
+            sourceReady(Kind.USB_CAMERA, T.s("USB camera", "USB 카메라"), T.s("Android offers a USB camera; used as the receiver.", "안드로이드 USB 카메라를 수신기로 사용해요."));
             return;
         }
-        sourceReady(Kind.BACK_CAMERA, "Phone camera", "No analog receiver found, so the back camera is used. "
-                + "Plug the receiver into the hub and tap again.");
+        sourceReady(Kind.BACK_CAMERA, T.s("Phone camera", "폰 카메라"), T.s("No analog receiver found, so the back camera is used. "
+                + "Plug the receiver into the hub and tap again.", "아날로그 수신기가 없어 후면 카메라를 써요. 수신기를 허브에 꽂고 다시 탭하세요."));
     }
 
     private void receiverReady(UsbDevice d) {
         receiverDevice = d;
-        sourceReady(Kind.RECEIVER, "Analog receiver", UvcSource.name(d) + " ready.");
+        sourceReady(Kind.RECEIVER, T.s("Analog receiver", "아날로그 수신기"), UvcSource.name(d) + T.s(" ready.", " 준비됨."));
     }
 
     private void sourceReady(Kind k, String title, String line) {
@@ -562,182 +560,183 @@ public class MainActivity extends Activity implements Bridge.Listener {
             if (code == REQ_CAMERA_SOURCE) connectSource();
         } else {
             startAfterSource = false;
-            sourceStep.set(Step.ERROR, "Video source", "Camera permission is needed for cameras and receivers.");
+            sourceStep.set(Step.ERROR, T.s("Video source", "영상 소스"), T.s("Camera permission is needed for cameras and receivers.", "카메라와 수신기를 쓰려면 카메라 권한이 필요해요."));
         }
     }
 
     // ---------------------------------------------------------------- MR gates
 
-    /** Before sending: pick a course (or off). While sending with MR on: restart the lap. */
-    private void mrClick() {
-        if (bridge != null) {
-            if (mrSession != null) {
-                final MrSession ms = mrSession;
-                String[] items = {mrLaps > 0 ? "Restart the race" : "Restart the lap",
-                        ms.calibrating() ? "Stop the lens calibration" : "Calibrate the lens (ChArUco board)",
-                        "Forget this source's lens calibration",
-                        "Music: " + (ms.sfx.musicOn ? "on (tap to turn off)" : "off (tap to turn on)"),
-                        "Sound effects: " + (ms.sfx.effectsOn ? "on (tap to turn off)" : "off (tap to turn on)"),
-                        "Leaderboard of this course",
-                        ms.mapping() ? "Finish the marker map now" : "Measure the marker map (walk the room)",
-                        ms.mapping() ? "Cancel the marker map" : "Forget the measured marker map",
-                        "Race together on Wi-Fi: " + (ms.lobby() != null ? "on (tap to leave)" : "off (tap to join)"),
-                        "Pilot name: " + pilotName()};
-                new AlertDialog.Builder(this)
-                        .setTitle("MR gates")
-                        .setItems(items, (d, which) -> {
-                            if (which == 0) {
-                                ms.restart();
-                                say(mrLaps > 0 ? "MR gates: race restarted." : "MR gates: lap restarted.");
-                            } else if (which == 1) {
-                                if (ms.calibrating()) {
-                                    ms.cancelCalibration();
-                                    say("Lens calibration stopped.");
-                                } else {
-                                    ms.startCalibration();
-                                    say("Lens calibration: show the printed ChArUco board to the camera from many angles ("
-                                            + "15 views). Board: docs/charuco-board.png in the repository.");
-                                }
-                            } else if (which == 3) {
-                                ms.sfx.musicOn = !ms.sfx.musicOn;
-                                prefs.edit().putBoolean("mrMusic", ms.sfx.musicOn).apply();
-                            } else if (which == 4) {
-                                ms.sfx.effectsOn = !ms.sfx.effectsOn;
-                                prefs.edit().putBoolean("mrEffects", ms.sfx.effectsOn).apply();
-                            } else if (which == 5) {
-                                showBoard(mrCourse, ms.game.records());
-                            } else if (which == 6) {
-                                if (ms.mapping()) {
-                                    ms.finishMapping();
-                                } else {
-                                    ms.startMapping();
-                                    say("Marker map: walk the room slowly with the camera so that two or more markers are in "
-                                            + "view at a time, until every course marker is joined. Extra markers (any other id "
-                                            + "of the 4x4_50 set, same size) join the map too.");
-                                }
-                            } else if (which == 8) {
-                                if (ms.lobby() != null) { leaveMulti(ms); say("Left the Wi-Fi race."); }
-                                else joinMulti(ms);
-                            } else if (which == 9) {
-                                askPilotName(ms);
-                            } else if (which == 7) {
-                                if (ms.mapping()) {
-                                    ms.cancelMapping();
-                                    say("Marker map cancelled.");
-                                } else {
-                                    prefs.edit().remove("map_" + mrCourse).apply();
-                                    ms.game.course().usePlan();
-                                    say("Measured marker map forgotten: the course plan is used again.");
-                                    showMr();
-                                }
-                            } else {
-                                prefs.edit().remove(calibKey()).apply();
-                                say("Lens calibration forgotten for this source: stop and start sending to use the field of view.");
-                                showMr();
-                            }
-                        })
-                        .show();
-            } else {
-                say("Stop sending first to turn the MR gates on.");
-            }
-            return;
+    // ---------------------------------------------------------------- MR gates: state for MrScreen
+
+    /** MR gates on: switched on and a course picked. */
+    boolean mrOn() { return mrCourse != null && prefs.getBoolean("mrOn", true); }
+
+    void setMrOn(boolean on) {
+        if (on && !MrSession.loadOpenCv()) {
+            tell("OpenCV is not available on this phone's CPU: MR gates stay off.", "이 폰 CPU에서는 OpenCV를 쓸 수 없어 MR 게이트를 켤 수 없어요.");
+            on = false;
         }
-        List<String> names;
-        List<String> labels = new ArrayList<>();
-        try {
-            names = CourseLoader.names(this);
-            labels.add("Off");
-            for (String n : names) labels.add((CourseLoader.isMine(n) ? "★ " : "") + courseLine(CourseLoader.load(this, n)));
-        } catch (Exception e) {
-            say("Could not read the courses: " + e.getMessage());
-            return;
-        }
-        final List<Runnable> extras = new ArrayList<>();
-        labels.add("＋ New course (editor)");
-        extras.add(this::newCourse);
-        if (mrCourse != null) {
-            final String cur = mrCourse;
-            labels.add("✎ Edit " + cur + (CourseLoader.isMine(cur) ? "" : " (as a copy)"));
-            extras.add(() -> editCourse(cur));
-            labels.add("Leaderboard: " + cur);
-            extras.add(() -> showBoard(cur, records(cur)));
-        }
-        labels.add("📡 Send a course to phones nearby (Wi-Fi)");
-        extras.add(this::sendCourse);
-        labels.add("📥 Receive courses (Wi-Fi)");
-        extras.add(this::receiveCourses);
-        final List<String> courseNames = names;
+        prefs.edit().putBoolean("mrOn", on).apply();
+        showMr();
+    }
+
+    String mrCourse() { return mrCourse; }
+
+    int mrLaps() { return mrLaps; }
+
+    void setMode(int laps) {
+        mrLaps = laps;
+        prefs.edit().putInt("mrLaps", laps).apply();
+        showMr();
+    }
+
+    /** Picks a course (and turns the MR gates on). */
+    void pickCourse(String name) {
+        if (isLive()) { tell("Stop the goggles to change the course.", "코스는 고글 송출을 멈춘 뒤에 바꿀 수 있어요."); return; }
+        mrCourse = name;
+        prefs.edit().putString("mrCourse", name).apply();
+        if (!mrOn()) setMrOn(true); else showMr();
+    }
+
+    boolean isLive() { return bridge != null; }
+
+    boolean isTestPicture() { return kind == Kind.TEST_PICTURE; }
+
+    MrSession session() { return mrSession; }
+
+    SharedPreferences prefs() { return prefs; }
+
+    int mapped(String course) { return course == null ? 0 : MarkerMap.load(prefs.getString("map_" + course, null)).size(); }
+
+    boolean lensCalibrated() { return prefs.getString(calibKey(), null) != null; }
+
+    String lensName() { return LENSES[lens].equals("Auto") ? T.s("auto", "자동") : LENSES[lens]; }
+
+    void forgetLens(Runnable after) {
+        prefs.edit().remove(calibKey()).apply();
+        tell("Lens calibration forgotten for this source (from the next start).", "이 영상 소스의 렌즈 보정을 지웠어요(다음 송출부터 적용).");
+        showMr();
+        if (after != null) after.run();
+    }
+
+    void forgetMap(MrSession ms, Runnable after) {
         new AlertDialog.Builder(this)
-                .setTitle("MR gates: course")
-                .setItems(labels.toArray(new String[0]), (d, which) -> {
-                    int extra = which - courseNames.size() - 1;
-                    if (extra >= 0) { extras.get(extra).run(); return; }
-                    if (which == 0) {
-                        mrCourse = null;
-                    } else if (!MrSession.loadOpenCv()) {
-                        say("OpenCV is not available on this phone's CPU: MR gates stay off.");
-                        mrCourse = null;
-                    } else {
-                        mrCourse = courseNames.get(which - 1);
-                    }
-                    prefs.edit().putString("mrCourse", mrCourse).apply();
+                .setTitle(T.s("Forget the marker map?", "마커 맵을 지울까요?"))
+                .setMessage(T.s("The gates go back to the course plan.", "게이트가 코스 설계 위치로 돌아가요."))
+                .setPositiveButton(T.s("Forget", "지우기"), (d, w) -> {
+                    prefs.edit().remove("map_" + mrCourse).apply();
+                    if (ms != null) ms.game.course().usePlan();
+                    tell("Marker map forgotten.", "마커 맵을 지웠어요.");
                     showMr();
-                    if (mrCourse != null) pickMode();
+                    if (after != null) after.run();
                 })
+                .setNegativeButton(T.s("Cancel", "취소"), null)
                 .show();
+    }
+
+    void deleteCourse(String name, String title, Runnable after) {
+        new AlertDialog.Builder(this)
+                .setTitle(T.f("Delete %s?", "%s 코스를 삭제할까요?", title))
+                .setMessage(T.s("The course, its records and its marker map are deleted. This cannot be undone.",
+                        "코스 파일과 기록, 마커 맵이 함께 지워져요. 되돌릴 수 없어요."))
+                .setPositiveButton(T.s("Delete", "삭제"), (d, w) -> {
+                    CourseLoader.delete(this, name);
+                    prefs.edit().remove("records_" + name).remove("map_" + name).apply();
+                    if (name.equals(mrCourse)) { mrCourse = null; prefs.edit().remove("mrCourse").apply(); }
+                    tell("Course deleted: " + title, "코스를 삭제했어요: " + title);
+                    showMr();
+                    if (after != null) after.run();
+                })
+                .setNegativeButton(T.s("Cancel", "취소"), null)
+                .show();
+    }
+
+    /** A message the pilot should see now (a short toast) and in the log. */
+    void tell(String en, String ko) {
+        say(en);
+        runOnUiThread(() -> android.widget.Toast.makeText(this, T.s(en, ko), android.widget.Toast.LENGTH_LONG).show());
     }
 
     // ---------------------------------------------------------------- course sharing (Wi-Fi)
 
     /** Picks one of the pilot's own courses and sends it round for 30 s to every phone on this Wi-Fi that listens. */
-    private void sendCourse() {
-        final List<String> mine = CourseLoader.mine(this);
-        if (mine.isEmpty()) { say("No course of your own yet: make one with ＋ New course, then share it."); return; }
-        List<String> labels = new ArrayList<>();
-        for (String n : mine) {
-            try { labels.add(CourseLoader.load(this, n).title + "  (" + n + ")"); } catch (Exception e) { labels.add(n); }
+    /** Sends one of the pilot's own courses round for 30 s to every phone on this Wi-Fi that listens. */
+    void sendCourse(String name) {
+        try {
+            String json = new String(java.nio.file.Files.readAllBytes(new java.io.File(new java.io.File(getFilesDir(),
+                    "courses"), name + ".json").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            Course c = CourseLoader.parse(name, json);
+            final com.devilcg.goggles2bridge.mr.CourseShare share = new com.devilcg.goggles2bridge.mr.CourseShare();
+            final AlertDialog[] dlg = new AlertDialog[1];
+            boolean ok = share.send(com.devilcg.goggles2bridge.mr.CourseShare.packets(name, c.title, pilotName(), json), 30,
+                    () -> runOnUiThread(() -> { if (dlg[0] != null && dlg[0].isShowing()) dlg[0].dismiss(); }));
+            if (!ok) { tell("Could not open the network to send the course.", "네트워크를 열 수 없어 코스를 보내지 못했어요."); return; }
+            ProgressCountdown pc = new ProgressCountdown(30);
+            dlg[0] = new AlertDialog.Builder(this)
+                    .setTitle(T.f("📡 Sending %s", "📡 %s 보내는 중", c.title))
+                    .setView(pc.view)
+                    .setNegativeButton(T.s("Stop", "중지"), (x, y) -> share.stop())
+                    .setCancelable(false)
+                    .show();
+            pc.start(T.s("On the other phones: MR gates → 📥 Receive. Same Wi-Fi or hotspot.",
+                    "받을 폰: MR 게이트 → 📥 받기. 같은 와이파이나 핫스팟에 연결해 주세요."));
+        } catch (Exception e) {
+            tell("Could not read " + name + ": " + e.getMessage(), "코스를 읽지 못했어요: " + name);
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Send which course?")
-                .setItems(labels.toArray(new String[0]), (d, which) -> {
-                    String name = mine.get(which);
-                    try {
-                        String json = new String(java.nio.file.Files.readAllBytes(new java.io.File(new java.io.File(getFilesDir(),
-                                "courses"), name + ".json").toPath()), java.nio.charset.StandardCharsets.UTF_8);
-                        Course c = CourseLoader.parse(name, json);
-                        final com.devilcg.goggles2bridge.mr.CourseShare share = new com.devilcg.goggles2bridge.mr.CourseShare();
-                        final AlertDialog[] dlg = new AlertDialog[1];
-                        boolean ok = share.send(com.devilcg.goggles2bridge.mr.CourseShare.packets(name, c.title, pilotName(), json), 30,
-                                () -> runOnUiThread(() -> { if (dlg[0] != null && dlg[0].isShowing()) dlg[0].dismiss(); }));
-                        if (!ok) { say("Could not open the network to send the course."); return; }
-                        dlg[0] = new AlertDialog.Builder(this)
-                                .setTitle("Sending " + c.title)
-                                .setMessage("For 30 s to every phone on this Wi-Fi (or hotspot) with 📥 Receive courses open.")
-                                .setNegativeButton("Stop", (x, y) -> share.stop())
-                                .setCancelable(false)
-                                .show();
-                    } catch (Exception e) {
-                        say("Could not read " + name + ": " + e.getMessage());
-                    }
-                })
-                .show();
+    }
+
+    /** A line of text and a bar running down for {@code secs}. */
+    private final class ProgressCountdown {
+        final LinearLayout view = new LinearLayout(MainActivity.this);
+        final TextView line = label("", 14, TEXT);
+        final android.widget.ProgressBar bar = new android.widget.ProgressBar(MainActivity.this, null, android.R.attr.progressBarStyleHorizontal);
+        final int secs;
+
+        ProgressCountdown(int secs) {
+            this.secs = secs;
+            view.setOrientation(LinearLayout.VERTICAL);
+            view.setPadding(dp(24), dp(12), dp(24), dp(4));
+            line.setLineSpacing(dp(2), 1f);
+            view.addView(line);
+            bar.setMax(secs * 10);
+            bar.setProgressTintList(ColorStateList.valueOf(ORANGE));
+            view.addView(bar, gap(14));
+        }
+
+        void start(String text) {
+            line.setText(text);
+            final long t0 = SystemClock.elapsedRealtime();
+            view.postOnAnimation(new Runnable() {
+                @Override public void run() {
+                    long ms = SystemClock.elapsedRealtime() - t0;
+                    bar.setProgress((int) Math.max(0, secs * 10 - ms / 100));
+                    if (ms < secs * 1000L && view.isAttachedToWindow()) view.postDelayed(this, 100);
+                }
+            });
+        }
     }
 
     /** Listens for courses sent from phones nearby; each one heard can be saved (same name, so Wi-Fi races match). */
-    private void receiveCourses() {
+    void receiveCourses(Runnable after) {
         holdMulticast();
         final com.devilcg.goggles2bridge.mr.CourseShare share = new com.devilcg.goggles2bridge.mr.CourseShare();
-        final TextView msg = new TextView(this);
-        msg.setPadding(dp(20), dp(12), dp(20), dp(8));
-        msg.setText("Waiting… On the other phone: MR gates → 📡 Send a course. Both phones on the same Wi-Fi (or hotspot).");
+        final TextView msg = label("", 14, TEXT);
+        msg.setPadding(dp(24), dp(12), dp(24), dp(8));
+        msg.setLineSpacing(dp(3), 1f);
+        msg.setText(T.s("📥 Waiting for a course…\nOn the other phone: MR gates → long-press a ★ course (or 📡 Send). Both phones on the same Wi-Fi or hotspot.",
+                "📥 코스를 기다리는 중…\n보내는 폰: MR 게이트 → ★ 코스 길게 누르기(또는 📡 보내기). 두 폰 모두 같은 와이파이나 핫스팟에 연결해 주세요."));
         final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle("Receive courses")
+                .setTitle(T.s("Receive courses", "코스 받기"))
                 .setView(msg)
-                .setNegativeButton("Done", (x, y) -> share.stop())
-                .setOnDismissListener(x -> { share.stop(); if (mrSession == null || mrSession.lobby() == null) releaseMulticast(); })
+                .setNegativeButton(T.s("Done", "완료"), (x, y) -> share.stop())
+                .setOnDismissListener(x -> {
+                    share.stop();
+                    if (mrSession == null || mrSession.lobby() == null) releaseMulticast();
+                    if (after != null) after.run();
+                })
                 .show();
         boolean ok = share.receive(o -> runOnUiThread(() -> offerCourse(o, msg)));
-        if (!ok) { dlg.dismiss(); say("Could not listen on the network (port " + com.devilcg.goggles2bridge.mr.CourseShare.PORT + ")."); }
+        if (!ok) { dlg.dismiss(); tell("Could not listen on the network.", "네트워크에서 받을 수 없어요."); }
     }
 
     private void offerCourse(com.devilcg.goggles2bridge.mr.CourseShare.Offer o, TextView msg) {
@@ -745,7 +744,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         try {
             c = CourseLoader.parse(o.name, o.json);
         } catch (Exception e) {
-            say("A course from " + o.from + " could not be read: " + e.getMessage());
+            tell("A course from " + o.from + " could not be read.", o.from + "님이 보낸 코스를 읽지 못했어요.");
             return;
         }
         String name = CourseLoader.isMine(o.name) ? o.name : CourseDraft.slug(o.title);
@@ -758,17 +757,18 @@ public class MainActivity extends Activity implements Bridge.Listener {
             } catch (Exception ignored) { }
         }
         if (o.json.equals(same)) {
-            msg.append("\n✓ " + c.title + " from " + o.from + ": you have it already.");
+            msg.append(T.f("\n✓ %s from %s: you have it already.", "\n✓ %s (%s): 이미 있어요.", c.title, o.from));
             return;
         }
         final String target = name;
         AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(c.title)
-                .setMessage(String.format(Locale.US, "From %s: %d gates, %d markers. %s", o.from, c.gates().size(),
-                        c.markerList().size(), have ? "You have a different course with this name." : "Save it?"))
-                .setPositiveButton(have ? "Replace mine" : "Save", (x, y) -> storeCourse(target, o.json, c.title, msg))
-                .setNegativeButton("Skip", null);
-        if (have) b.setNeutralButton("Save as a copy", (x, y) -> storeCourse(uniqueName(target), o.json, c.title, msg));
+                .setTitle("★ " + c.title)
+                .setMessage(T.f("From %s · %d gates · %d markers\n%s", "보낸 사람 %s · 게이트 %d개 · 마커 %d개\n%s", o.from, c.gates().size(),
+                        c.markerList().size(), have ? T.s("You have a different course with this name.", "같은 이름의 다른 코스가 이미 있어요.")
+                                : T.s("Save it?", "저장할까요?")))
+                .setPositiveButton(have ? T.s("Replace mine", "내 것 바꾸기") : T.s("Save", "저장"), (x, y) -> storeCourse(target, o.json, c.title, msg))
+                .setNegativeButton(T.s("Skip", "건너뛰기"), null);
+        if (have) b.setNeutralButton(T.s("Save as a copy", "복사본 저장"), (x, y) -> storeCourse(uniqueName(target), o.json, c.title, msg));
         b.show();
     }
 
@@ -777,138 +777,209 @@ public class MainActivity extends Activity implements Bridge.Listener {
             // keep the file's own name in step with where it is saved
             String j = json.replaceFirst("\"name\"\\s*:\\s*\"[^\"]*\"", "\"name\": \"" + name + "\"");
             CourseLoader.save(this, name, j);
-            msg.append("\n★ Saved " + title + " (" + name + ").");
-            say("Course received and saved: " + title + " (" + name + ").");
+            msg.append(T.f("\n★ Saved %s.", "\n★ %s 저장했어요.", title));
+            tell("Course received and saved: " + title, "코스를 받아서 저장했어요: " + title);
+            showMr();
         } catch (Exception e) {
-            say("Could not save the course: " + e.getMessage());
+            tell("Could not save the course: " + e.getMessage(), "코스를 저장하지 못했어요.");
         }
     }
 
     // ---------------------------------------------------------------- course editor
 
-    private void newCourse() {
-        editDraft(CourseDraft.blank(null, "My course"), null);
+    void newCourse() {
+        editDraft(CourseDraft.blank(null, T.s("My course", "내 코스")), null);
     }
 
     /** Edits a course: the pilot's own in place, a built-in one as a copy. With a measured marker map the markers sit
      *  where they were measured, so the gates can be placed around the room as it really is. */
-    private void editCourse(String name) {
+    void editCourse(String name) {
         try {
             Course c = CourseLoader.load(this, name);
             java.util.Map<Integer, double[][]> measured = MarkerMap.load(prefs.getString("map_" + name, null));
             CourseDraft d = CourseDraft.of(c, measured);
-            if (!CourseLoader.isMine(name)) { d.name = null; d.title = c.title + " (my copy)"; }
+            if (!CourseLoader.isMine(name)) { d.name = null; d.title = c.title + T.s(" (my copy)", " (내 복사본)"); }
             editDraft(d, name);
-            if (!measured.isEmpty()) say("Editor: the markers are where the marker map measured them.");
+            if (!measured.isEmpty()) tell("The markers are where the marker map measured them.", "마커가 실측한 위치에 놓여 있어요.");
         } catch (Exception e) {
-            say("Could not open " + name + ": " + e.getMessage());
+            tell("Could not open " + name + ": " + e.getMessage(), "코스를 열 수 없어요: " + name);
         }
     }
 
+    static String typeLabel(String type) {
+        int i = java.util.Arrays.asList(CourseDraft.TYPES).indexOf(type);
+        if (i < 0) return type;
+        return T.s(CourseDraft.TYPE_LABELS[i], CourseDraft.TYPE_LABELS_KO[i]);
+    }
+
     private void editDraft(CourseDraft d, String from) {
-        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        final android.app.Dialog dlg = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(0xFF0C0E14);
-        final TextView info = new TextView(this);
-        info.setTextColor(0xFFE6E8EE);
-        info.setTextSize(13);
-        info.setPadding(dp(12), dp(8), dp(12), dp(6));
-        final com.devilcg.goggles2bridge.mr.CourseEditorView ed = new com.devilcg.goggles2bridge.mr.CourseEditorView(this, d);
-        col.addView(info);
-        col.addView(ed, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
-        final Runnable[] refresh = new Runnable[1];
-        LinearLayout row1 = toolRow(col), row2 = toolRow(col);
-        final Button type = tool(row1, "Type: " + CourseDraft.TYPE_LABELS[0], v -> {
-            int i = java.util.Arrays.asList(CourseDraft.TYPES).indexOf(ed.selGate >= 0 ? d.gates.get(ed.selGate).type : ed.addType);
-            String t = CourseDraft.TYPES[(i + 1) % CourseDraft.TYPES.length];
-            ed.addType = t;
-            if (ed.selGate >= 0) d.gates.get(ed.selGate).type = t;
-            refresh[0].run();
+        col.setBackgroundColor(BG);
+        col.setOnApplyWindowInsetsListener((v, in) -> {
+            android.graphics.Insets bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsets.CONSUMED;
         });
-        final Button add = tool(row1, "＋ Gate", v -> { ed.adding = !ed.adding; refresh[0].run(); });
-        tool(row1, "＋ Marker", v -> {
+        final boolean[] dirty = {false};
+        Runnable close = () -> {
+            if (!dirty[0]) { dlg.dismiss(); return; }
+            new AlertDialog.Builder(this)
+                    .setMessage(T.s("Close without saving?", "저장하지 않고 닫을까요?"))
+                    .setPositiveButton(T.s("Close", "닫기"), (x, y) -> dlg.dismiss())
+                    .setNegativeButton(T.s("Keep editing", "계속 편집"), null).show();
+        };
+        // top bar: close, title, save
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(6), dp(6), dp(12), dp(6));
+        TextView x = label("✕", 20, MUTED);
+        x.setGravity(Gravity.CENTER);
+        x.setOnClickListener(v -> close.run());
+        top.addView(x, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        final TextView title = label(d.title, 18, TEXT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView save = pillButton(T.s("Save", "저장"), true);
+        save.setOnClickListener(v -> saveDraft(d, from, dlg));
+        top.addView(save);
+        col.addView(top);
+        dlg.setOnKeyListener((di, code, ev) -> {
+            if (code == android.view.KeyEvent.KEYCODE_BACK && ev.getAction() == android.view.KeyEvent.ACTION_UP) { close.run(); return true; }
+            return false;
+        });
+
+        final TextView info = label("", 13, 0xFFCFCDD4);
+        info.setLineSpacing(dp(2), 1f);
+        info.setPadding(dp(16), dp(2), dp(16), dp(8));
+        col.addView(info);
+        final com.devilcg.goggles2bridge.mr.CourseEditorView ed = new com.devilcg.goggles2bridge.mr.CourseEditorView(this, d);
+        col.addView(ed, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+
+        final Runnable[] refresh = new Runnable[1];
+        // gate palette: pick the type to add, or change the selected gate
+        android.widget.HorizontalScrollView ps = new android.widget.HorizontalScrollView(this);
+        ps.setHorizontalScrollBarEnabled(false);
+        final LinearLayout palette = new LinearLayout(this);
+        palette.setPadding(dp(10), dp(8), dp(10), dp(4));
+        ps.addView(palette);
+        col.addView(ps);
+        final TextView[] chips = new TextView[CourseDraft.TYPES.length];
+        for (int i = 0; i < chips.length; i++) {
+            final String type = CourseDraft.TYPES[i];
+            TextView c = label("●  " + typeLabel(type), 13, TEXT);
+            android.text.SpannableString sp = new android.text.SpannableString(c.getText());
+            sp.setSpan(new android.text.style.ForegroundColorSpan(com.devilcg.goggles2bridge.mr.CourseEditorView.colourOf(type)), 0, 1, 0);
+            c.setText(sp);
+            c.setPadding(dp(12), dp(8), dp(12), dp(8));
+            c.setOnClickListener(v -> {
+                ed.addType = type;
+                if (ed.selGate >= 0) { d.gates.get(ed.selGate).type = type; dirty[0] = true; }
+                else ed.adding = true;
+                refresh[0].run();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(6);
+            palette.addView(c, lp);
+            chips[i] = c;
+        }
+        // tools
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.VERTICAL);
+        tools.setPadding(dp(10), dp(4), dp(10), dp(10));
+        LinearLayout r1 = new LinearLayout(this), r2 = new LinearLayout(this);
+        tools.addView(r1);
+        tools.addView(r2, gap(6));
+        col.addView(tools);
+        final TextView add = toolButton(r1, T.s("＋ Gate", "＋ 게이트"), v -> { ed.adding = !ed.adding; refresh[0].run(); });
+        toolButton(r1, "↺ 15°", v -> { turn(d, ed, 15, refresh[0]); dirty[0] = true; });
+        toolButton(r1, "↻ 15°", v -> { turn(d, ed, -15, refresh[0]); dirty[0] = true; });
+        toolButton(r1, T.s("▲ Up", "▲ 높게"), v -> { lift(d, ed, 0.05, refresh[0]); dirty[0] = true; });
+        toolButton(r1, T.s("▼ Down", "▼ 낮게"), v -> { lift(d, ed, -0.05, refresh[0]); dirty[0] = true; });
+        toolButton(r2, T.s("◀ Earlier", "◀ 앞으로"), v -> { reorder(d, ed, -1, refresh[0]); dirty[0] = true; });
+        toolButton(r2, T.s("Later ▶", "뒤로 ▶"), v -> { reorder(d, ed, 1, refresh[0]); dirty[0] = true; });
+        toolButton(r2, T.s("⟳ Face along", "⟳ 방향 맞춤"), v -> { d.faceAlongCourse(); dirty[0] = true; refresh[0].run(); });
+        toolButton(r2, T.s("＋ Marker", "＋ 마커"), v -> {
             CourseDraft.M m = d.addMarker(0, 0);
-            if (m == null) { say("All 50 marker ids are used."); return; }
+            if (m == null) { tell("All 50 marker ids are used.", "마커 번호 50개를 다 썼어요."); return; }
             ed.selMarker = d.markers.indexOf(m);
             ed.selGate = -1;
+            dirty[0] = true;
             refresh[0].run();
         });
-        tool(row1, "↺ 15°", v -> turn(d, ed, 15, refresh[0]));
-        tool(row1, "↻ 15°", v -> turn(d, ed, -15, refresh[0]));
-        tool(row1, "Higher", v -> lift(d, ed, 0.05, refresh[0]));
-        tool(row1, "Lower", v -> lift(d, ed, -0.05, refresh[0]));
-        tool(row1, "Delete", v -> {
-            if (ed.selGate >= 0 && d.gates.size() > 1) { d.gates.remove(ed.selGate); ed.selGate = -1; }
-            else if (ed.selMarker >= 0 && d.markers.size() > 1) { d.markers.remove(ed.selMarker); ed.selMarker = -1; }
+        final TextView del = toolButton(r2, T.s("🗑 Delete", "🗑 삭제"), v -> {
+            if (ed.selGate >= 0 && d.gates.size() > 1) { d.gates.remove(ed.selGate); ed.selGate = -1; dirty[0] = true; }
+            else if (ed.selMarker >= 0 && d.markers.size() > 1) { d.markers.remove(ed.selMarker); ed.selMarker = -1; dirty[0] = true; }
             refresh[0].run();
         });
-        tool(row2, "◀ Earlier", v -> reorder(d, ed, -1, refresh[0]));
-        tool(row2, "Later ▶", v -> reorder(d, ed, 1, refresh[0]));
-        tool(row2, "Face along", v -> { d.faceAlongCourse(); refresh[0].run(); });
-        tool(row2, "Fit view", v -> ed.fit());
-        tool(row2, "Save", v -> saveDraft(d, from, dlg));
-        if (CourseLoader.isMine(from)) tool(row2, "Delete course", v -> new AlertDialog.Builder(this)
-                .setTitle("Delete " + d.title + "?")
-                .setMessage("The course file, its leaderboard and its marker map are deleted. This cannot be undone.")
-                .setPositiveButton("Delete", (x, y) -> {
-                    CourseLoader.delete(this, from);
-                    prefs.edit().remove("records_" + from).remove("map_" + from).apply();
-                    if (from.equals(mrCourse)) { mrCourse = null; prefs.edit().remove("mrCourse").apply(); }
-                    dlg.dismiss();
-                    showMr();
-                    say("Course " + d.title + " deleted.");
-                })
-                .setNegativeButton("Cancel", null).show());
-        tool(row2, "Close", v -> new AlertDialog.Builder(this)
-                .setMessage("Close the editor? Changes not saved are lost.")
-                .setPositiveButton("Close", (x, y) -> dlg.dismiss())
-                .setNegativeButton("Keep editing", null).show());
         refresh[0] = () -> {
             ed.invalidate();
-            String t = ed.selGate >= 0 ? d.gates.get(ed.selGate).type : ed.addType;
-            type.setText("Type: " + CourseDraft.TYPE_LABELS[java.util.Arrays.asList(CourseDraft.TYPES).indexOf(t)]);
-            add.setText(ed.adding ? "＋ Gate: tap floor" : "＋ Gate");
-            StringBuilder b = new StringBuilder(d.title).append("  ·  ").append(d.gates.size()).append(" gates, ")
-                    .append(d.markers.size()).append(" markers\n");
+            String cur = ed.selGate >= 0 ? d.gates.get(ed.selGate).type : ed.addType;
+            for (int i = 0; i < chips.length; i++) {
+                boolean on = CourseDraft.TYPES[i].equals(cur);
+                chips[i].setBackground(round(on ? 0xFF2A1C10 : CARD, 16));
+                chips[i].setTextColor(on ? ORANGE : TEXT);
+            }
+            add.setBackground(round(ed.adding ? ORANGE : CARD2, 12));
+            add.setTextColor(ed.adding ? 0xFF1A0E04 : TEXT);
+            add.setText(ed.adding ? T.s("Tap the floor", "바닥을 탭") : T.s("＋ Gate", "＋ 게이트"));
+            boolean any = ed.selGate >= 0 || ed.selMarker >= 0;
+            del.setAlpha(any ? 1f : 0.4f);
+            StringBuilder b = new StringBuilder();
             if (ed.selGate >= 0) {
                 CourseDraft.G g = d.gates.get(ed.selGate);
-                b.append(String.format(Locale.US, "%s %s  x %.2f  y %.2f m  ·  facing %.0f°  ·  height %.2f m",
-                        ed.selGate == 0 ? "Start/finish" : "Gate " + ed.selGate, CourseDraft.TYPE_LABELS[java.util.Arrays.asList(
-                        CourseDraft.TYPES).indexOf(g.type)], g.x, g.y, g.yaw, g.height()));
+                b.append(ed.selGate == 0 ? T.s("Start / finish", "출발·결승") : T.f("Gate %d", "게이트 %d", ed.selGate)).append(" · ")
+                        .append(typeLabel(g.type)).append(T.f("\nx %.2f  y %.2f m · facing %.0f° · height %.2f m",
+                        "\nx %.2f  y %.2f m · 방향 %.0f° · 높이 %.2f m", g.x, g.y, g.yaw, g.height()));
             } else if (ed.selMarker >= 0) {
                 CourseDraft.M m = d.markers.get(ed.selMarker);
-                b.append(String.format(Locale.US, "Marker %d (%s, %.0f cm)  x %.2f  y %.2f m  ·  turned %.0f°", m.id,
-                        m.wall ? "wall" : "floor", m.size * 100, m.x, m.y, m.yaw));
+                b.append(T.f("Marker %d · %s · %.0f cm\nx %.2f  y %.2f m · turned %.0f°", "마커 %d · %s · %.0fcm\nx %.2f  y %.2f m · 회전 %.0f°",
+                        m.id, m.wall ? T.s("wall", "벽") : T.s("floor", "바닥"), m.size * 100, m.x, m.y, m.yaw));
             } else {
-                b.append("Tap a gate or marker to select, drag it to move. ＋ Gate, then tap the floor: it goes after the "
-                        + "selected gate. S = start / finish, arrows = direction of flight.");
+                b.append(T.f("%d gates · %d markers", "게이트 %d개 · 마커 %d개", d.gates.size(), d.markers.size()))
+                        .append(T.s("\nTap to select, drag to move. Pick a gate type, then tap the floor: it goes after the selected gate.",
+                                "\n탭해서 선택, 끌어서 이동. 아래에서 게이트 종류를 고르고 바닥을 탭하면 선택한 게이트 다음에 놓여요."));
             }
-            for (String pr : d.problems()) b.append("\n⚠ ").append(pr);
+            for (String pr : d.problems()) b.append("\n⚠ ").append(T.ko() ? problemKo(pr) : pr);
             info.setText(b);
         };
-        ed.setListener(() -> refresh[0].run());
+        ed.setListener(() -> { dirty[0] = true; refresh[0].run(); });
         refresh[0].run();
         dlg.setContentView(col);
         dlg.show();
     }
 
-    private LinearLayout toolRow(LinearLayout parent) {
-        android.widget.HorizontalScrollView sc = new android.widget.HorizontalScrollView(this);
-        LinearLayout row = new LinearLayout(this);
-        row.setPadding(dp(6), dp(4), dp(6), dp(4));
-        sc.addView(row);
-        parent.addView(sc);
-        return row;
+    private static String problemKo(String p) {
+        if (p.startsWith("Add at least one marker")) return "마커를 하나 이상 넣어 주세요.";
+        if (p.startsWith("Add at least two gates")) return "게이트를 2개 이상 넣어 주세요(첫 게이트가 출발·결승).";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Gates (\\d+) and (\\d+)").matcher(p);
+        if (m.find()) return "게이트 " + m.group(1) + "과 " + m.group(2) + "이 30cm보다 가까워요.";
+        return p;
     }
 
-    private Button tool(LinearLayout row, String label, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(13);
+    private TextView pillButton(String text, boolean primary) {
+        TextView b = label(text, 14, primary ? 0xFF1A0E04 : TEXT);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(18), dp(9), dp(18), dp(9));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), round(primary ? ORANGE : CARD2, 20), null));
+        return b;
+    }
+
+    private TextView toolButton(LinearLayout row, String text, View.OnClickListener l) {
+        TextView b = label(text, 13, TEXT);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setPadding(dp(4), dp(11), dp(4), dp(11));
+        b.setBackground(round(CARD2, 12));
+        b.setForeground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, round(Color.WHITE, 12)));
         b.setOnClickListener(l);
-        row.addView(b);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (row.getChildCount() > 0) lp.leftMargin = dp(6);
+        row.addView(b, lp);
         return b;
     }
 
@@ -937,30 +1008,34 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     private void saveDraft(CourseDraft d, String from, android.app.Dialog dlg) {
         List<String> pr = d.problems();
-        if (!pr.isEmpty()) { say("Not saved: " + pr.get(0)); return; }
+        if (!pr.isEmpty()) { tell("Not saved: " + pr.get(0), "저장 못 했어요: " + problemKo(pr.get(0))); return; }
         final android.widget.EditText title = new android.widget.EditText(this);
         title.setText(d.title);
         title.setSelectAllOnFocus(true);
+        title.setSingleLine(true);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(dp(20), dp(8), dp(20), 0);
+        wrap.addView(title);
         new AlertDialog.Builder(this)
-                .setTitle("Save the course")
-                .setView(title)
-                .setPositiveButton("Save", (x, y) -> {
-                    d.title = title.getText().toString().trim().isEmpty() ? "My course" : title.getText().toString().trim();
+                .setTitle(T.s("Course name", "코스 이름"))
+                .setView(wrap)
+                .setPositiveButton(T.s("Save", "저장"), (x, y) -> {
+                    d.title = title.getText().toString().trim().isEmpty() ? T.s("My course", "내 코스") : title.getText().toString().trim();
                     if (d.name == null || !CourseLoader.isMine(d.name)) d.name = uniqueName(CourseDraft.slug(d.title));
                     try {
                         CourseLoader.save(this, d.name, d.toJson());
                         String map = from == null ? null : prefs.getString("map_" + from, null);
                         if (map != null && !d.name.equals(from)) prefs.edit().putString("map_" + d.name, map).apply();
                         mrCourse = d.name;
-                        prefs.edit().putString("mrCourse", mrCourse).apply();
+                        prefs.edit().putString("mrCourse", mrCourse).putBoolean("mrOn", true).apply();
                         dlg.dismiss();
                         showMr();
-                        say("Course saved: " + d.title + " (" + d.name + "). It is the MR course now.");
+                        tell("Course saved: " + d.title + ". It is the MR course now.", "코스를 저장했어요: " + d.title + ". 지금 MR 코스로 선택됐어요.");
                     } catch (Exception e) {
-                        say("Could not save the course: " + e.getMessage());
+                        tell("Could not save the course: " + e.getMessage(), "코스를 저장하지 못했어요.");
                     }
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(T.s("Cancel", "취소"), null)
                 .show();
     }
 
@@ -968,17 +1043,6 @@ public class MainActivity extends Activity implements Bridge.Listener {
         List<String> mine = CourseLoader.mine(this);
         if (!mine.contains(base)) return base;
         for (int i = 2; ; i++) if (!mine.contains(base + "_" + i)) return base + "_" + i;
-    }
-
-    private void pickMode() {
-        new AlertDialog.Builder(this)
-                .setTitle("MR gates: mode")
-                .setItems(MODES, (d, which) -> {
-                    mrLaps = MODE_LAPS[which];
-                    prefs.edit().putInt("mrLaps", mrLaps).apply();
-                    showMr();
-                })
-                .show();
     }
 
     private static String courseLine(Course c) {
@@ -1011,10 +1075,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     private android.net.wifi.WifiManager.MulticastLock multicast;
 
-    private String pilotName() {
+    String pilotName() {
         String n = prefs.getString("pilotName", null);
         if (n == null) {
-            n = "Pilot " + (10 + new java.util.Random().nextInt(90));
+            n = T.s("Pilot ", "파일럿 ") + (10 + new java.util.Random().nextInt(90));
             prefs.edit().putString("pilotName", n).apply();
         }
         return n;
@@ -1030,14 +1094,13 @@ public class MainActivity extends Activity implements Bridge.Listener {
     }
 
     /** Joins the other pilots on this Wi-Fi (same course and mode): their drones in view, standings, a shared start. */
-    private void joinMulti(MrSession ms) {
+    void joinMulti(MrSession ms) {
         holdMulticast();
         if (ms.startMulti(pilotId(), pilotName())) {
             prefs.edit().putBoolean("mrMulti", true).apply();
-            say("Racing together as " + pilotName() + ": phones on the same Wi-Fi (or one phone's hotspot) with the same course and "
-                    + "mode see each other. Races start together once everyone holds at the start.");
+            say("Racing together as " + pilotName() + ".");
         } else {
-            say("Could not open the network for racing together (port " + com.devilcg.goggles2bridge.mr.NetLink.PORT + ").");
+            tell("Could not open the network for racing together.", "같이 레이스할 네트워크를 열 수 없어요.");
         }
     }
 
@@ -1055,7 +1118,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         }
     }
 
-    private void leaveMulti(MrSession ms) {
+    void leaveMulti(MrSession ms) {
         ms.stopMulti();
         prefs.edit().putBoolean("mrMulti", false).apply();
         releaseMulticast();
@@ -1068,94 +1131,103 @@ public class MainActivity extends Activity implements Bridge.Listener {
         }
     }
 
-    private void askPilotName(MrSession ms) {
+    void askPilotName(MrSession ms, Runnable after) {
         final android.widget.EditText e = new android.widget.EditText(this);
         e.setText(pilotName());
         e.setSelectAllOnFocus(true);
+        e.setSingleLine(true);
         e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(dp(20), dp(8), dp(20), 0);
+        wrap.addView(e);
         new AlertDialog.Builder(this)
-                .setTitle("Pilot name")
-                .setView(e)
+                .setTitle(T.s("Pilot name", "파일럿 이름"))
+                .setMessage(T.s("Shown to the other pilots in a Wi-Fi race (up to 12 letters).", "와이파이 레이스에서 다른 파일럿에게 보이는 이름이에요(12자까지)."))
+                .setView(wrap)
                 .setPositiveButton("OK", (d, w) -> {
                     String n = e.getText().toString().trim();
                     if (n.isEmpty()) return;
                     prefs.edit().putString("pilotName", n).apply();
-                    if (ms.lobby() != null) { ms.stopMulti(); ms.startMulti(pilotId(), n); }
-                    say("Pilot name: " + n);
+                    if (ms != null && ms.lobby() != null) { ms.stopMulti(); ms.startMulti(pilotId(), n); }
+                    if (after != null) after.run();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(T.s("Cancel", "취소"), null)
                 .show();
     }
 
     // ---------------------------------------------------------------- leaderboard (MR gates)
 
     /** The course's leaderboard and ghost from the preferences; saved again whenever they change. */
-    private Records records(String course) {
+    Records records(String course) {
         final String key = "records_" + course;
         final Records r = Records.load(prefs.getString(key, null));
         r.onChange(() -> prefs.edit().putString(key, r.save()).apply());
         return r;
     }
 
-    private void showBoard(String course, Records r) {
-        StringBuilder b = new StringBuilder();
+    void showBoard(String course, Records r) {
+        String title = course;
+        try { title = CourseLoader.load(this, course).title; } catch (Exception ignored) { }
+        final String courseTitle = title;
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(dp(20), dp(4), dp(20), dp(8));
         java.text.DateFormat df = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT);
-        b.append("Best laps\n");
-        List<Records.Entry> laps = r.laps();
-        if (laps.isEmpty()) b.append("  none yet\n");
-        for (int i = 0; i < laps.size(); i++)
-            b.append(String.format(Locale.US, "  %2d.  %7.2f s   %s\n", i + 1, laps.get(i).time, df.format(new java.util.Date(laps.get(i).when))));
-        for (int n : r.raceLapCounts()) {
-            b.append("\nRaces of ").append(n).append(" laps\n");
-            List<Records.Entry> l = r.races(n);
-            for (int i = 0; i < l.size(); i++)
-                b.append(String.format(Locale.US, "  %2d.  %7.2f s   %s\n", i + 1, l.get(i).time, df.format(new java.util.Date(l.get(i).when))));
+        boolean any = boardSection(v, T.s("🏁 Best laps", "🏁 베스트 랩"), r.laps(), false, df);
+        for (int n : r.raceLapCounts()) any |= boardSection(v, T.f("🏆 %d-lap races", "🏆 %d랩 레이스", n), r.races(n), false, df);
+        any |= boardSection(v, T.s("⏱ Time attack", "⏱ 타임어택"), r.scores(), true, df);
+        if (!Double.isNaN(r.ghostTime())) {
+            TextView g = label(T.f("👻 Ghost: the %.2f s lap", "👻 고스트: %.2f초 랩", r.ghostTime()), 13, 0xFFC785FF);
+            g.setPadding(0, dp(14), 0, 0);
+            v.addView(g);
         }
-        List<Records.Entry> sc = r.scores();
-        if (!sc.isEmpty()) b.append("\nTime attack\n");
-        for (int i = 0; i < sc.size(); i++)
-            b.append(String.format(Locale.US, "  %2d.  %,7d pts   %s\n", i + 1, (int) sc.get(i).time, df.format(new java.util.Date(sc.get(i).when))));
-        if (!Double.isNaN(r.ghostTime())) b.append(String.format(Locale.US, "\nGhost: the %.2f s lap", r.ghostTime()));
-        new AlertDialog.Builder(this)
-                .setTitle("Leaderboard · " + course)
-                .setMessage(b.toString())
-                .setPositiveButton("OK", null)
-                .setNeutralButton("Clear", (d, w) -> new AlertDialog.Builder(this)
-                        .setTitle("Clear the leaderboard?")
-                        .setMessage("Every lap and race time of " + course + " and its ghost are deleted. This cannot be undone.")
-                        .setPositiveButton("Clear", (d2, w2) -> {
-                            r.clear();
-                            prefs.edit().remove("records_" + course).apply();
-                            say("Leaderboard of " + course + " cleared.");
-                        })
-                        .setNegativeButton("Cancel", null)
-                        .show())
-                .show();
+        if (!any) v.addView(label(T.s("No times yet. Fly a lap!", "아직 기록이 없어요. 한 바퀴 날아 보세요!"), 14, MUTED));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(v);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(T.s("Records · ", "기록 · ") + courseTitle)
+                .setView(sv)
+                .setPositiveButton("OK", null);
+        if (any) b.setNeutralButton(T.s("Clear", "초기화"), (d, w) -> new AlertDialog.Builder(this)
+                .setTitle(T.s("Clear the records?", "기록을 지울까요?"))
+                .setMessage(T.f("Every time and score of %s and its ghost are deleted. This cannot be undone.",
+                        "%s의 모든 기록과 고스트가 지워져요. 되돌릴 수 없어요.", courseTitle))
+                .setPositiveButton(T.s("Clear", "지우기"), (d2, w2) -> {
+                    r.clear();
+                    prefs.edit().remove("records_" + course).apply();
+                    tell("Records cleared.", "기록을 지웠어요.");
+                })
+                .setNegativeButton(T.s("Cancel", "취소"), null)
+                .show());
+        b.show();
+    }
+
+    private boolean boardSection(LinearLayout v, String title, List<Records.Entry> l, boolean score, java.text.DateFormat df) {
+        if (l.isEmpty()) return false;
+        TextView h = label(title, 14, TEXT);
+        h.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        h.setPadding(0, dp(14), 0, dp(6));
+        v.addView(h);
+        String[] medal = {"🥇", "🥈", "🥉"};
+        for (int i = 0; i < l.size(); i++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setPadding(0, dp(4), 0, dp(4));
+            row.addView(label(i < 3 ? medal[i] : (i + 1) + ".", 14, MUTED), new LinearLayout.LayoutParams(dp(34), ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView t = label(score ? String.format(Locale.US, "%,d", (int) l.get(i).time) + T.s(" pts", "점")
+                    : String.format(Locale.US, "%.2f", l.get(i).time) + T.s(" s", "초"), 15, i == 0 ? ORANGE : TEXT);
+            t.setTypeface(Typeface.create("sans-serif-medium", i == 0 ? Typeface.BOLD : Typeface.NORMAL));
+            row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(label(df.format(new java.util.Date(l.get(i).when)), 12, MUTED));
+            v.addView(row);
+        }
+        return true;
     }
 
     /** Saved lens calibration per video source (receiver, USB camera, phone cameras). */
     private String calibKey() { return "calib_" + kind.name(); }
 
     private void showMr() {
-        if (mrCourse == null) {
-            mrStep.set(Step.IDLE, "MR gates", "Off. Tap to pick a course: virtual gates on printed markers.");
-            return;
-        }
-        String line;
-        try {
-            Course c = CourseLoader.load(this, mrCourse);
-            line = courseLine(c) + (c.note.isEmpty() ? "" : "\n" + c.note);
-        } catch (Exception e) {
-            line = mrCourse;
-        }
-        boolean calibrated = prefs.getString(calibKey(), null) != null;
-        int mapped = MarkerMap.load(prefs.getString("map_" + mrCourse, null)).size();
-        line = (mrLaps > 0 ? "Race · " + mrLaps + " laps" : mrLaps < 0 ? "Time attack" : "Practice") + " · lens " + (calibrated ? "calibrated" : LENSES[lens].equals("Auto")
-                ? "auto" : LENSES[lens]) + " · " + line;
-        line = (mapped > 0 ? "Measured map · " + mapped + " markers · " : "") + line;
-        if (bridge != null && mrSession != null) line = "Live · tap: restart, lens, marker map, sound, Wi-Fi race, leaderboard\n" + line;
-        else if (kind == Kind.TEST_PICTURE) line += "\nNot drawn on the test picture: use a camera or the receiver.";
-        mrStep.set(Step.OK, "MR gates · on", line);
+        if (mrScreen != null) runOnUiThread(() -> mrScreen.refresh());
     }
 
     // ---------------------------------------------------------------- step 2: goggles
@@ -1186,14 +1258,14 @@ public class MainActivity extends Activity implements Bridge.Listener {
             problem("This DJI device has no Virtual Flight interface (MI_04).");
             return;
         }
-        gogglesStep.set(Step.BUSY, "Goggles", "Allow USB access…");
+        gogglesStep.set(Step.BUSY, T.s("Goggles", "고글"), T.s("Allow USB access…", "USB 접근을 허용해 주세요…"));
         if (usb.hasPermission(d)) begin(d);
         else askUsb(d);
     }
 
     private void problem(String s) {
         say(s);
-        gogglesStep.set(Step.ERROR, "Goggles", s);
+        gogglesStep.set(Step.ERROR, T.s("Goggles", "고글"), s);
     }
 
     private void begin(UsbDevice d) {
@@ -1202,7 +1274,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
             say("Opened " + d.getDeviceName() + " (interface 4).");
             boolean phoneCam = kind == Kind.BACK_CAMERA || kind == Kind.FRONT_CAMERA;
             mrSession = null;
-            if (mrCourse != null && kind != Kind.TEST_PICTURE && MrSession.loadOpenCv()) {
+            if (mrOn() && kind != Kind.TEST_PICTURE && MrSession.loadOpenCv()) {
                 try {
                     Course course = CourseLoader.load(this, mrCourse);
                     java.util.Map<Integer, double[][]> measured = MarkerMap.load(prefs.getString("map_" + mrCourse, null));
@@ -1212,15 +1284,17 @@ public class MainActivity extends Activity implements Bridge.Listener {
                     final String mapKey = "map_" + mrCourse;
                     mrSession.setMapListener(r -> runOnUiThread(() -> {
                         if (r == null) {
-                            say("Marker map: nothing measured (no course marker was joined). The plan stays.");
+                            tell("Marker map: nothing measured (no course marker was joined). The plan stays.",
+                                    "마커 맵: 연결된 코스 마커가 없어 측정하지 못했어요. 설계 위치를 그대로 써요.");
                         } else {
                             prefs.edit().putString(mapKey, MarkerMap.save(r.corners)).apply();
                             StringBuilder b = new StringBuilder();
                             for (java.util.Map.Entry<Integer, Double> e : r.offPlan.entrySet())
                                 b.append(String.format(Locale.US, " #%d %.0f cm", e.getKey(), e.getValue() * 100));
-                            say(String.format(Locale.US, "Marker map saved: %d markers (%d extra). Off the plan:%s. "
-                                    + "The gates now sit on the measured markers.", r.corners.size(),
+                            say(String.format(Locale.US, "Marker map saved: %d markers (%d extra). Off the plan:%s.", r.corners.size(),
                                     r.corners.size() - r.offPlan.size(), b));
+                            tell(String.format(Locale.US, "Marker map saved: %d markers. The gates now sit on them.", r.corners.size()),
+                                    String.format(Locale.US, "마커 맵 저장: 마커 %d개. 게이트가 실제 위치에 맞춰졌어요.", r.corners.size()));
                         }
                         showMr();
                     }));
@@ -1232,8 +1306,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
                         if (json != null) {
                             prefs.edit().putString(key, json).apply();
                             say("Lens calibrated and saved for this source: " + json);
+                            tell("Lens calibrated and saved.", "렌즈 보정을 저장했어요.");
                         } else {
-                            say("Lens calibration failed: try again with more angles and the whole board in view.");
+                            tell("Lens calibration failed: try again with more angles and the whole board in view.",
+                                    "렌즈 보정 실패: 보드 전체가 보이게, 더 여러 각도로 다시 해 주세요.");
                         }
                         showMr();
                     }));
@@ -1247,7 +1323,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
             bridge = new Bridge(link, hd720 ? 1280 : 1920, hd720 ? 720 : 1080, FPS,
                     phoneCam && !hd720 ? 3 : 0, this::newSource, this);
             bridge.start();
-            gogglesStep.set(Step.BUSY, "Goggles", "Waiting for Virtual Flight on the goggles…");
+            gogglesStep.set(Step.BUSY, T.s("Goggles", "고글"), T.s("Waiting for Virtual Flight on the goggles…", "고글의 Virtual Flight를 기다리는 중…"));
             clearMetrics();
             lockPickers(true);
             showMr();
@@ -1271,17 +1347,17 @@ public class MainActivity extends Activity implements Bridge.Listener {
     @Override public void status(String line) {
         say(line);
         if (line.contains("trying the picture again"))
-            sourceStep.set(Step.BUSY, "Video source", "Picture paused; trying again…");
+            sourceStep.set(Step.BUSY, T.s("Video source", "영상 소스"), T.s("Picture paused; trying again…", "영상이 멈췄어요. 다시 시도 중…"));
         if (line.startsWith("Encoder step"))
-            runOnUiThread(() -> sourceStep.set(Step.OK, sourceStep.title.getText().toString(), "Sending."));
+            runOnUiThread(() -> sourceStep.set(Step.OK, sourceStep.title.getText().toString(), T.s("Sending.", "송출 중.")));
     }
 
     @Override public void connected(String goggles) {
-        gogglesStep.set(Step.OK, "Live · " + goggles, "Sending. Tap to stop.");
+        gogglesStep.set(Step.OK, T.s("Live · ", "송출 중 · ") + goggles, T.s("Sending. Tap to stop.", "송출 중. 탭하면 멈춰요."));
     }
 
     @Override public void metrics(Bridge.Metrics m) {
-        gogglesStep.set(Step.OK, "Live", String.format(Locale.US, "%.0f fps · %.1f Mbps · %dx%d · tap to stop",
+        gogglesStep.set(Step.OK, T.s("Live", "송출 중"), String.format(Locale.US, T.s("%.0f fps · %.1f Mbps · %dx%d · tap to stop", "%.0f fps · %.1f Mbps · %dx%d · 탭하면 멈춰요"),
                 m.fps, m.mbps, m.width, m.height));
         runOnUiThread(() -> {
             vFps.setText(String.format(Locale.US, "%.0f", m.fps));
@@ -1310,8 +1386,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
             mrSession = null;
             lockPickers(false);
             showMr();
-            if ("Stopped.".equals(why)) gogglesStep.set(Step.IDLE, "Goggles", "Stopped. Tap to connect again.");
-            else gogglesStep.set(Step.ERROR, "Goggles", why);
+            if ("Stopped.".equals(why)) gogglesStep.set(Step.IDLE, T.s("Goggles", "고글"), T.s("Stopped. Tap to connect again.", "멈췄어요. 탭해서 다시 연결하세요."));
+            else gogglesStep.set(Step.ERROR, T.s("Goggles", "고글"), why);
         });
     }
 
