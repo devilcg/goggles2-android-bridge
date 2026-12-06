@@ -457,6 +457,78 @@ public class MrCoreTest {
         for (Game.Sound snd : Game.Sound.values()) assertTrue(Chiptune.effect(snd).length > 1000);
     }
 
+    /** Marker pose (R columns = marker x, y, z in the world; t = centre) from its world corners. */
+    static double[][] markerPose(double[][] c) {
+        double[] ctr = MarkerMap.centre(c);
+        double[] ux = V.mul(V.sub(c[1], c[0]), 1 / V.norm(V.sub(c[1], c[0])));
+        double[] uy = V.mul(V.sub(c[0], c[3]), 1 / V.norm(V.sub(c[0], c[3])));
+        double[] uz = {ux[1] * uy[2] - ux[2] * uy[1], ux[2] * uy[0] - ux[0] * uy[2], ux[0] * uy[1] - ux[1] * uy[0]};
+        return new double[][]{{ux[0], uy[0], uz[0], ux[1], uy[1], uz[1], ux[2], uy[2], uz[2]}, ctr};
+    }
+
+    @Test public void markerMapMeasuresMovedAndExtraMarkers() {
+        Course c = room();
+        // the markers as really placed: #1 30 cm off and turned 20°, #3 10 cm off, an extra #10 on the wall
+        java.util.Map<Integer, double[][]> truth = new java.util.TreeMap<>();
+        truth.put(0, Course.corners(new Course.Marker(0, 0.2, new double[]{0, 0, 0}, false, 0), 1));
+        truth.put(1, Course.corners(new Course.Marker(1, 0.2, new double[]{1.8, 0.1, 0}, false, 20), 1));
+        truth.put(2, Course.corners(new Course.Marker(2, 0.2, new double[]{0, 1.5, 0}, false, 0), 1));
+        truth.put(3, Course.corners(new Course.Marker(3, 0.2, new double[]{1.6, 1.55, 0}, false, -5), 1));
+        truth.put(10, Course.corners(new Course.Marker(10, 0.2, new double[]{0.8, 2.4, 0.5}, true, 0), 1));
+        MarkerMap map = new MarkerMap(c);
+        java.util.Random rnd = new java.util.Random(7);
+        int[][] views = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {0, 3}, {2, 10}, {3, 10}};
+        for (int[] v : views)
+            for (int k = 0; k < 12; k++) {
+                // a camera somewhere above: R_wc random yaw, looking down-ish
+                double yaw = rnd.nextDouble() * 6.28, tilt = 0.6 + rnd.nextDouble() * 0.5;
+                double[] Rcw = V.mm(V.rodrigues(new double[]{Math.PI - tilt, 0, 0}), V.rodrigues(new double[]{0, 0, yaw}));
+                double[] cpos = {0.8 + rnd.nextGaussian() * 0.3, 0.8 + rnd.nextGaussian() * 0.3, 1.6};
+                double[][] R = new double[v.length][], t = new double[v.length][];
+                for (int i = 0; i < v.length; i++) {
+                    double[][] mp = markerPose(truth.get(v[i]));
+                    double[] noise = V.rodrigues(new double[]{rnd.nextGaussian() * 0.01, rnd.nextGaussian() * 0.01, rnd.nextGaussian() * 0.01});
+                    R[i] = V.mm(noise, V.mm(Rcw, mp[0]));
+                    t[i] = V.add(V.mv(Rcw, V.sub(mp[1], cpos)), new double[]{rnd.nextGaussian() * 0.004, rnd.nextGaussian() * 0.004, rnd.nextGaussian() * 0.004});
+                }
+                if (k == 5) R[0] = V.mm(V.rodrigues(new double[]{0.5, 0, 0}), R[0]);   // a flipped pose: dropped
+                map.add(v, R, t);
+            }
+        assertTrue(map.complete());
+        MarkerMap.Result r = map.solve();
+        assertNotNull(r);
+        assertEquals(5, r.corners.size());
+        // the measured layout keeps the true distances between markers
+        int[] ids = {0, 1, 2, 3, 10};
+        for (int i = 0; i < ids.length; i++)
+            for (int j = i + 1; j < ids.length; j++) {
+                double want = V.norm(V.sub(MarkerMap.centre(truth.get(ids[i])), MarkerMap.centre(truth.get(ids[j]))));
+                double got = V.norm(V.sub(MarkerMap.centre(r.corners.get(ids[i])), MarkerMap.centre(r.corners.get(ids[j]))));
+                assertEquals("markers " + ids[i] + "-" + ids[j], want, got, 0.02);
+            }
+        double moved = r.offPlan.get(1);
+        for (int id : new int[]{0, 2, 3}) assertTrue(r.offPlan.get(id) < moved);
+        assertTrue(MarkerMap.centre(r.corners.get(10))[2] > 0.4);          // the wall marker stands up
+        // saved and loaded; the course tracks on the measured corners, the extra marker included
+        java.util.Map<Integer, double[][]> back = MarkerMap.load(MarkerMap.save(r.corners));
+        assertEquals(r.corners.get(10)[2][1], back.get(10)[2][1], 1e-3);
+        c.useMeasured(back);
+        assertTrue(c.hasMarker(10));
+        assertEquals(5, c.measured());
+        c.usePlan();
+        assertFalse(c.hasMarker(10));
+    }
+
+    @Test public void hornFitsARigidMotion() {
+        java.util.List<double[]> a = new java.util.ArrayList<>(), b = new java.util.ArrayList<>();
+        double[] R = V.rodrigues(new double[]{0.3, -0.5, 1.1}), t = {0.4, -1, 2};
+        double[][] pts = {{0, 0, 0}, {1, 0, 0}, {0, 2, 0}, {0, 0, 3}, {1, 1, 1}};
+        for (double[] p : pts) { a.add(p); b.add(V.add(V.mv(R, p), t)); }
+        double[][] f = MarkerMap.horn(a, b);
+        for (int i = 0; i < 9; i++) assertEquals(R[i], f[0][i], 1e-9);
+        assertArrayEquals(t, f[1]);
+    }
+
     private static int count(boolean[] b) {
         int n = 0;
         for (boolean x : b) if (x) n++;

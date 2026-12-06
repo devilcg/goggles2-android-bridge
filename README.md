@@ -166,6 +166,11 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
   the camera from many angles, distances and out to the picture edges: the goggles count 0/15, then **LENS
   CALIBRATED**. Saved per video source (same calib.json format as the PC tool `tools/calibrate.py`) and used from then
   on. Before that the field of view is used (phone camera 70°, receiver 110°; **MR lens** in the developer panel ⚙).
+- **Marker map measuring**: no tape measure needed. Stick the markers down roughly, then (while sending) tap the MR card →
+  **Measure the marker map** and walk the room slowly with the phone camera (or the drone) so that two or more markers
+  are in view at a time. The app works out where they really are and fits the course onto them; once every course
+  marker is joined for 3 s it is saved for that course. Extra markers (other ids of the 4x4_50 set, same size) join
+  the map too and widen the tracked area. The message after saving says how far each marker is from the plan.
 - **Ghost race**: the best lap ever flown on the course flies again as a translucent violet ghost drone, in view and
   on the minimap. Beat it and your lap becomes the new ghost.
 - **Sound**: an original 8-bit chiptune soundtrack (faster on the final lap), the 3-2-1 countdown beeps and GO, gate

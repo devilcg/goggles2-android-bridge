@@ -41,6 +41,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import com.devilcg.goggles2bridge.mr.Course;
 import com.devilcg.goggles2bridge.mr.CourseLoader;
+import com.devilcg.goggles2bridge.mr.MarkerMap;
 import com.devilcg.goggles2bridge.mr.MrSession;
 import com.devilcg.goggles2bridge.mr.Records;
 import com.devilcg.goggles2bridge.mr.TelemetryLink;
@@ -574,7 +575,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
                         "Forget this source's lens calibration",
                         "Music: " + (ms.sfx.musicOn ? "on (tap to turn off)" : "off (tap to turn on)"),
                         "Sound effects: " + (ms.sfx.effectsOn ? "on (tap to turn off)" : "off (tap to turn on)"),
-                        "Leaderboard of this course"};
+                        "Leaderboard of this course",
+                        ms.mapping() ? "Finish the marker map now" : "Measure the marker map (walk the room)",
+                        ms.mapping() ? "Cancel the marker map" : "Forget the measured marker map"};
                 new AlertDialog.Builder(this)
                         .setTitle("MR gates")
                         .setItems(items, (d, which) -> {
@@ -598,6 +601,25 @@ public class MainActivity extends Activity implements Bridge.Listener {
                                 prefs.edit().putBoolean("mrEffects", ms.sfx.effectsOn).apply();
                             } else if (which == 5) {
                                 showBoard(mrCourse, ms.game.records());
+                            } else if (which == 6) {
+                                if (ms.mapping()) {
+                                    ms.finishMapping();
+                                } else {
+                                    ms.startMapping();
+                                    say("Marker map: walk the room slowly with the camera so that two or more markers are in "
+                                            + "view at a time, until every course marker is joined. Extra markers (any other id "
+                                            + "of the 4x4_50 set, same size) join the map too.");
+                                }
+                            } else if (which == 7) {
+                                if (ms.mapping()) {
+                                    ms.cancelMapping();
+                                    say("Marker map cancelled.");
+                                } else {
+                                    prefs.edit().remove("map_" + mrCourse).apply();
+                                    ms.game.course().usePlan();
+                                    say("Measured marker map forgotten: the course plan is used again.");
+                                    showMr();
+                                }
                             } else {
                                 prefs.edit().remove(calibKey()).apply();
                                 say("Lens calibration forgotten for this source: stop and start sending to use the field of view.");
@@ -739,9 +761,11 @@ public class MainActivity extends Activity implements Bridge.Listener {
             line = mrCourse;
         }
         boolean calibrated = prefs.getString(calibKey(), null) != null;
+        int mapped = MarkerMap.load(prefs.getString("map_" + mrCourse, null)).size();
         line = (mrLaps > 0 ? "Race · " + mrLaps + " laps" : "Practice") + " · lens " + (calibrated ? "calibrated" : LENSES[lens].equals("Auto")
                 ? "auto" : LENSES[lens]) + " · " + line;
-        if (bridge != null && mrSession != null) line = "Live · tap: restart, lens calibration\n" + line;
+        line = (mapped > 0 ? "Measured map · " + mapped + " markers · " : "") + line;
+        if (bridge != null && mrSession != null) line = "Live · tap: restart, lens, marker map, sound, leaderboard\n" + line;
         else if (kind == Kind.TEST_PICTURE) line += "\nNot drawn on the test picture: use a camera or the receiver.";
         mrStep.set(Step.OK, "MR gates · on", line);
     }
@@ -792,8 +816,26 @@ public class MainActivity extends Activity implements Bridge.Listener {
             mrSession = null;
             if (mrCourse != null && kind != Kind.TEST_PICTURE && MrSession.loadOpenCv()) {
                 try {
-                    mrSession = new MrSession(CourseLoader.load(this, mrCourse), LENS_DEG[lens], mrLaps,
+                    Course course = CourseLoader.load(this, mrCourse);
+                    java.util.Map<Integer, double[][]> measured = MarkerMap.load(prefs.getString("map_" + mrCourse, null));
+                    if (!measured.isEmpty()) course.useMeasured(measured);
+                    mrSession = new MrSession(course, LENS_DEG[lens], mrLaps,
                             prefs.getString(calibKey(), null), records(mrCourse));
+                    final String mapKey = "map_" + mrCourse;
+                    mrSession.setMapListener(r -> runOnUiThread(() -> {
+                        if (r == null) {
+                            say("Marker map: nothing measured (no course marker was joined). The plan stays.");
+                        } else {
+                            prefs.edit().putString(mapKey, MarkerMap.save(r.corners)).apply();
+                            StringBuilder b = new StringBuilder();
+                            for (java.util.Map.Entry<Integer, Double> e : r.offPlan.entrySet())
+                                b.append(String.format(Locale.US, " #%d %.0f cm", e.getKey(), e.getValue() * 100));
+                            say(String.format(Locale.US, "Marker map saved: %d markers (%d extra). Off the plan:%s. "
+                                    + "The gates now sit on the measured markers.", r.corners.size(),
+                                    r.corners.size() - r.offPlan.size(), b));
+                        }
+                        showMr();
+                    }));
                     mrSession.sfx.musicOn = prefs.getBoolean("mrMusic", true);
                     mrSession.sfx.effectsOn = prefs.getBoolean("mrEffects", true);
                     final String key = calibKey();

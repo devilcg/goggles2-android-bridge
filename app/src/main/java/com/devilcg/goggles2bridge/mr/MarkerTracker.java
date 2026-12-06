@@ -116,6 +116,66 @@ public final class MarkerTracker {
         }
     }
 
+    /** Lens calibration / map measuring: every marker seen on its own (any id), as its pose in the camera. */
+    public static final class Seen {
+        public final int[] ids;
+        public final double[][] R, t;
+        public final float[] corners;        // x, y of all corners (for the screen)
+        Seen(int[] ids, double[][] R, double[][] t, float[] corners) { this.ids = ids; this.R = R; this.t = t; this.corners = corners; }
+    }
+
+    /** Each marker's own pose (IPPE square, the less ambiguous of its two solutions); small or ambiguous ones are left
+     *  out of the poses but still shown. {@code sizeOf}: printed size per id. */
+    public Seen observe(Mat gray, java.util.function.IntToDoubleFunction sizeOf) {
+        List<Mat> corners = new ArrayList<>();
+        detector.detectMarkers(gray, corners, ids);
+        int n = ids.empty() ? 0 : (int) ids.total();
+        int[] idArr = new int[n];
+        if (n > 0) ids.get(0, 0, idArr);
+        List<Integer> okIds = new ArrayList<>();
+        List<double[]> Rs = new ArrayList<>(), ts = new ArrayList<>();
+        float[] all = new float[n * 8];
+        for (int i = 0; i < n && i < corners.size(); i++) {
+            float[] c = new float[8];
+            corners.get(i).get(0, 0, c);
+            System.arraycopy(c, 0, all, i * 8, 8);
+            double side = 0;
+            for (int k = 0; k < 4; k++) side += Math.hypot(c[(k + 1) % 4 * 2] - c[k * 2], c[(k + 1) % 4 * 2 + 1] - c[k * 2 + 1]) / 4;
+            if (side < 24) continue;                 // too small for a steady pose
+            double s = sizeOf.applyAsDouble(idArr[i]) / 2;
+            MatOfPoint3f o = new MatOfPoint3f(new Point3(-s, s, 0), new Point3(s, s, 0), new Point3(s, -s, 0), new Point3(-s, -s, 0));
+            MatOfPoint2f p = new MatOfPoint2f(new Point(c[0], c[1]), new Point(c[2], c[3]), new Point(c[4], c[5]), new Point(c[6], c[7]));
+            List<Mat> rv = new ArrayList<>(), tv = new ArrayList<>();
+            Mat err = new Mat();
+            try {
+                int sol = Calib3d.solvePnPGeneric(o, p, K, dist, rv, tv, false, Calib3d.SOLVEPNP_IPPE_SQUARE, new Mat(), new Mat(), err);
+                if (sol < 1) continue;
+                double[] e = new double[(int) err.total()];
+                err.get(0, 0, e);
+                if (sol > 1 && e.length > 1 && e[0] > 0.6 * e[1]) continue;   // the two flips look alike: ambiguous
+                if (e.length > 0 && e[0] > 2.5) continue;
+                double[] r = new double[3], t = new double[3];
+                rv.get(0).get(0, 0, r);
+                tv.get(0).get(0, 0, t);
+                okIds.add(idArr[i]);
+                Rs.add(V.rodrigues(r));
+                ts.add(t);
+            } catch (RuntimeException ignored) {
+                // skip this marker
+            } finally {
+                o.release();
+                p.release();
+                err.release();
+                for (Mat m : rv) m.release();
+                for (Mat m : tv) m.release();
+            }
+        }
+        for (Mat m : corners) m.release();
+        int[] oi = new int[okIds.size()];
+        for (int i = 0; i < oi.length; i++) oi[i] = okIds.get(i);
+        return new Seen(oi, Rs.toArray(new double[0][]), ts.toArray(new double[0][]), all);
+    }
+
     public void release() {
         K.release();
         dist.release();

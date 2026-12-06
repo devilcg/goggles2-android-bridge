@@ -35,7 +35,10 @@ public final class Osd {
         public boolean radio;          // radio telemetry heard
         public int linkQuality = -1;
         public double voltage = Double.NaN;
-        public float[] calibPoints = new float[0];   // board corners seen (x, y pairs)
+        public float[] calibPoints = new float[0];   // board corners seen (x, y pairs); while mapping: 4 per marker
+        public boolean mapping;        // marker map measuring
+        public int mapJoined, mapTotal, mapExtra;
+        public String mapMissing = "";
     }
 
     static final int VIOLET = 0xFFC785FF;
@@ -85,6 +88,7 @@ public final class Osd {
     public void draw(Game.Snapshot s, Scene sc0) {
         c.drawColor(0, PorterDuff.Mode.CLEAR);
         if (sc0 != null && sc0.calibViews >= 0) { calibration(sc0); return; }
+        if (sc0 != null && sc0.mapping) { mapping(sc0); return; }
         tracking(s);
         if (sc0 != null && sc0.radio) radio(s, sc0);
         minimap(s, sc0);
@@ -384,7 +388,8 @@ public final class Osd {
                     fancy(String.format(Locale.US, "%s  %+.2f", time(s.last), s.delta), W / 2f, 130, 30,
                             faster ? 0xFFBEFFDC : 0xFFFFC8C8, faster ? GREEN : RED, 3.5f, true, Paint.Align.CENTER);
                 }
-            } else if ("LENS CALIBRATED".equals(s.toast) || "CALIBRATION FAILED".equals(s.toast)) {
+            } else if ("LENS CALIBRATED".equals(s.toast) || "CALIBRATION FAILED".equals(s.toast)
+                    || "MARKER MAP SAVED".equals(s.toast) || "MARKER MAP FAILED".equals(s.toast)) {
                 fancy(s.toast, W / 2f, 90, 44, s.toastGood ? 0xFFBEFFDC : 0xFFFFC8C8, s.toastGood ? GREEN : RED, 4.5f, true,
                         Paint.Align.CENTER);
             } else if ("COURSE RECORD".equals(s.toast)) {
@@ -425,6 +430,31 @@ public final class Osd {
         pill(x0, 140, x0 + w, 152, 6, 0x66FFFFFF);
         fill.setColor(CYAN);
         c.drawRoundRect(new RectF(x0, 140, x0 + w * Math.min(1f, sc0.calibViews / (float) LensCalibrator.VIEWS), 152), 6, 6, fill);
+    }
+
+    /** Marker map measuring: the markers in view outlined, how many course markers are joined, which are missing. */
+    private void mapping(Scene sc0) {
+        float[] p = sc0.calibPoints;
+        line.setColor(CYAN);
+        line.setStrokeWidth(4);
+        for (int i = 0; i + 7 < p.length; i += 8) {
+            Path q = new Path();
+            q.moveTo(p[i], p[i + 1]);
+            for (int k = 1; k < 4; k++) q.lineTo(p[i + k * 2], p[i + k * 2 + 1]);
+            q.close();
+            c.drawPath(q, line);
+        }
+        pill(W / 2f - 320, 24, W / 2f + 320, 128, 26, 0xE00C0E14);
+        fancy("MARKER MAP  " + sc0.mapJoined + "/" + sc0.mapTotal + (sc0.mapExtra > 0 ? "  +" + sc0.mapExtra : ""), W / 2f, 72, 34,
+                Color.WHITE, 0xFF78F5FF, 3.5f, false, Paint.Align.CENTER);
+        boolean done = sc0.mapTotal > 0 && sc0.mapJoined >= sc0.mapTotal;
+        plain(done ? "All markers joined: hold still…" : "Move slowly with two markers in view"
+                + (sc0.mapMissing.isEmpty() ? "" : "  ·  missing " + sc0.mapMissing), W / 2f, 108, 17, done ? 0xFFBEFFDC : 0xCCFFFFFF,
+                Paint.Align.CENTER);
+        float w = 560, x0 = W / 2f - w / 2;
+        pill(x0, 140, x0 + w, 152, 6, 0x66FFFFFF);
+        fill.setColor(done ? GREEN : CYAN);
+        c.drawRoundRect(new RectF(x0, 140, x0 + w * Math.min(1f, sc0.mapJoined / (float) Math.max(1, sc0.mapTotal)), 152), 6, 6, fill);
     }
 
     static String time(double sec) {

@@ -50,7 +50,9 @@ public final class Course {
 
     public final String name, title, level, note;
     public final double scale;
-    final Map<Integer, double[][]> markers = new LinkedHashMap<>();   // id -> world corners TL, TR, BR, BL
+    final Map<Integer, double[][]> markers = new java.util.concurrent.ConcurrentHashMap<>();   // id -> world corners TL, TR, BR, BL
+    private final Map<Integer, double[][]> planned = new LinkedHashMap<>();
+    private volatile int measured;
     final List<Marker> markerList;
     final List<GateSpec> gateSpecs;
     final List<double[]> line;          // racing line waypoints (x, y, z), may be empty
@@ -72,7 +74,8 @@ public final class Course {
         List<double[]> l = new ArrayList<>();
         if (line != null) for (double[] p : line) l.add(V.mul(p, scale));
         this.line = Collections.unmodifiableList(l);
-        for (Marker m : markers) this.markers.put(m.id, corners(m, scale));
+        for (Marker m : markers) this.planned.put(m.id, corners(m, scale));
+        this.markers.putAll(planned);
         restart();
     }
 
@@ -82,6 +85,24 @@ public final class Course {
     public List<double[]> line() { return line; }
     public double[][] markerCorners(int id) { return markers.get(id); }
     public boolean hasMarker(int id) { return markers.containsKey(id); }
+
+    /** Use measured marker corners (MarkerMap) instead of the plan; extra markers join the course. */
+    public void useMeasured(Map<Integer, double[][]> m) {
+        markers.clear();
+        markers.putAll(planned);
+        markers.putAll(m);
+        measured = m.size();
+    }
+
+    /** Back to the planned marker places. */
+    public void usePlan() {
+        markers.clear();
+        markers.putAll(planned);
+        measured = 0;
+    }
+
+    /** Markers placed by a measurement (0: the plan). */
+    public int measured() { return measured; }
 
     /** All gates back to not passed. */
     public void restart() {
