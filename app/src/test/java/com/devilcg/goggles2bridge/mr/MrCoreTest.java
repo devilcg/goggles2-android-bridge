@@ -629,6 +629,32 @@ public class MrCoreTest {
         assertEquals(0, a.place(20));                           // not heard for 10 s: racing alone again
     }
 
+    @Test public void courseShareSurvivesShuffledDroppedAndDamagedPieces() {
+        CourseDraft d = CourseDraft.blank("my_big", "큰 방 루프");
+        for (int i = 0; i < 80; i++) d.addGate(CourseDraft.TYPES[i % 7], i * 0.5, (i % 5) * 0.6 + 1, -1);
+        String json = d.toJson();
+        java.util.List<byte[]> pk = CourseShare.packets("my_big", d.title, "Alice", json);
+        assertTrue(pk.size() > 3);
+        for (byte[] p : pk) assertTrue(p.length < 1100);
+        CourseShare.Assembler asm = new CourseShare.Assembler();
+        java.util.List<byte[]> order = new java.util.ArrayList<>(pk);
+        java.util.Collections.shuffle(order, new java.util.Random(3));
+        byte[] bad = order.get(0).clone();
+        bad[bad.length - 5] ^= 0x55;                              // one damaged piece in the first round
+        assertNull(asm.add(bad, bad.length));
+        CourseShare.Offer got = null;
+        for (int i = 1; i < order.size(); i++) assertNull(asm.add(order.get(i), order.get(i).length));
+        // round two: everything again; the course completes once, checked
+        for (byte[] p : pk) { CourseShare.Offer o = asm.add(p, p.length); if (o != null) { assertNull(got); got = o; } }
+        assertNotNull(got);
+        assertEquals(json, got.json);
+        assertEquals("큰 방 루프", got.title);
+        assertEquals("Alice", got.from);
+        assertEquals("my_big", got.name);
+        for (byte[] p : pk) assertNull(asm.add(p, p.length));      // offered once
+        assertNull(asm.add(new byte[]{1, 2, 3}, 3));
+    }
+
     private static int count(boolean[] b) {
         int n = 0;
         for (boolean x : b) if (x) n++;

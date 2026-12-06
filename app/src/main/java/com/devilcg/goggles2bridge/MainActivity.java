@@ -651,17 +651,26 @@ public class MainActivity extends Activity implements Bridge.Listener {
             say("Could not read the courses: " + e.getMessage());
             return;
         }
+        final List<Runnable> extras = new ArrayList<>();
         labels.add("＋ New course (editor)");
-        if (mrCourse != null) labels.add("✎ Edit " + mrCourse + (CourseLoader.isMine(mrCourse) ? "" : " (as a copy)"));
-        if (mrCourse != null) labels.add("Leaderboard: " + mrCourse);
+        extras.add(this::newCourse);
+        if (mrCourse != null) {
+            final String cur = mrCourse;
+            labels.add("✎ Edit " + cur + (CourseLoader.isMine(cur) ? "" : " (as a copy)"));
+            extras.add(() -> editCourse(cur));
+            labels.add("Leaderboard: " + cur);
+            extras.add(() -> showBoard(cur, records(cur)));
+        }
+        labels.add("📡 Send a course to phones nearby (Wi-Fi)");
+        extras.add(this::sendCourse);
+        labels.add("📥 Receive courses (Wi-Fi)");
+        extras.add(this::receiveCourses);
         final List<String> courseNames = names;
         new AlertDialog.Builder(this)
                 .setTitle("MR gates: course")
                 .setItems(labels.toArray(new String[0]), (d, which) -> {
                     int extra = which - courseNames.size() - 1;
-                    if (extra == 0) { newCourse(); return; }
-                    if (extra == 1) { editCourse(mrCourse); return; }
-                    if (extra == 2) { showBoard(mrCourse, records(mrCourse)); return; }
+                    if (extra >= 0) { extras.get(extra).run(); return; }
                     if (which == 0) {
                         mrCourse = null;
                     } else if (!MrSession.loadOpenCv()) {
@@ -675,6 +684,103 @@ public class MainActivity extends Activity implements Bridge.Listener {
                     if (mrCourse != null) pickMode();
                 })
                 .show();
+    }
+
+    // ---------------------------------------------------------------- course sharing (Wi-Fi)
+
+    /** Picks one of the pilot's own courses and sends it round for 30 s to every phone on this Wi-Fi that listens. */
+    private void sendCourse() {
+        final List<String> mine = CourseLoader.mine(this);
+        if (mine.isEmpty()) { say("No course of your own yet: make one with ＋ New course, then share it."); return; }
+        List<String> labels = new ArrayList<>();
+        for (String n : mine) {
+            try { labels.add(CourseLoader.load(this, n).title + "  (" + n + ")"); } catch (Exception e) { labels.add(n); }
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Send which course?")
+                .setItems(labels.toArray(new String[0]), (d, which) -> {
+                    String name = mine.get(which);
+                    try {
+                        String json = new String(java.nio.file.Files.readAllBytes(new java.io.File(new java.io.File(getFilesDir(),
+                                "courses"), name + ".json").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                        Course c = CourseLoader.parse(name, json);
+                        final com.devilcg.goggles2bridge.mr.CourseShare share = new com.devilcg.goggles2bridge.mr.CourseShare();
+                        final AlertDialog[] dlg = new AlertDialog[1];
+                        boolean ok = share.send(com.devilcg.goggles2bridge.mr.CourseShare.packets(name, c.title, pilotName(), json), 30,
+                                () -> runOnUiThread(() -> { if (dlg[0] != null && dlg[0].isShowing()) dlg[0].dismiss(); }));
+                        if (!ok) { say("Could not open the network to send the course."); return; }
+                        dlg[0] = new AlertDialog.Builder(this)
+                                .setTitle("Sending " + c.title)
+                                .setMessage("For 30 s to every phone on this Wi-Fi (or hotspot) with 📥 Receive courses open.")
+                                .setNegativeButton("Stop", (x, y) -> share.stop())
+                                .setCancelable(false)
+                                .show();
+                    } catch (Exception e) {
+                        say("Could not read " + name + ": " + e.getMessage());
+                    }
+                })
+                .show();
+    }
+
+    /** Listens for courses sent from phones nearby; each one heard can be saved (same name, so Wi-Fi races match). */
+    private void receiveCourses() {
+        holdMulticast();
+        final com.devilcg.goggles2bridge.mr.CourseShare share = new com.devilcg.goggles2bridge.mr.CourseShare();
+        final TextView msg = new TextView(this);
+        msg.setPadding(dp(20), dp(12), dp(20), dp(8));
+        msg.setText("Waiting… On the other phone: MR gates → 📡 Send a course. Both phones on the same Wi-Fi (or hotspot).");
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Receive courses")
+                .setView(msg)
+                .setNegativeButton("Done", (x, y) -> share.stop())
+                .setOnDismissListener(x -> { share.stop(); if (mrSession == null || mrSession.lobby() == null) releaseMulticast(); })
+                .show();
+        boolean ok = share.receive(o -> runOnUiThread(() -> offerCourse(o, msg)));
+        if (!ok) { dlg.dismiss(); say("Could not listen on the network (port " + com.devilcg.goggles2bridge.mr.CourseShare.PORT + ")."); }
+    }
+
+    private void offerCourse(com.devilcg.goggles2bridge.mr.CourseShare.Offer o, TextView msg) {
+        final Course c;
+        try {
+            c = CourseLoader.parse(o.name, o.json);
+        } catch (Exception e) {
+            say("A course from " + o.from + " could not be read: " + e.getMessage());
+            return;
+        }
+        String name = CourseLoader.isMine(o.name) ? o.name : CourseDraft.slug(o.title);
+        boolean have = CourseLoader.mine(this).contains(name);
+        String same = null;
+        if (have) {
+            try {
+                same = new String(java.nio.file.Files.readAllBytes(new java.io.File(new java.io.File(getFilesDir(), "courses"),
+                        name + ".json").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            } catch (Exception ignored) { }
+        }
+        if (o.json.equals(same)) {
+            msg.append("\n✓ " + c.title + " from " + o.from + ": you have it already.");
+            return;
+        }
+        final String target = name;
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(c.title)
+                .setMessage(String.format(Locale.US, "From %s: %d gates, %d markers. %s", o.from, c.gates().size(),
+                        c.markerList().size(), have ? "You have a different course with this name." : "Save it?"))
+                .setPositiveButton(have ? "Replace mine" : "Save", (x, y) -> storeCourse(target, o.json, c.title, msg))
+                .setNegativeButton("Skip", null);
+        if (have) b.setNeutralButton("Save as a copy", (x, y) -> storeCourse(uniqueName(target), o.json, c.title, msg));
+        b.show();
+    }
+
+    private void storeCourse(String name, String json, String title, TextView msg) {
+        try {
+            // keep the file's own name in step with where it is saved
+            String j = json.replaceFirst("\"name\"\\s*:\\s*\"[^\"]*\"", "\"name\": \"" + name + "\"");
+            CourseLoader.save(this, name, j);
+            msg.append("\n★ Saved " + title + " (" + name + ").");
+            say("Course received and saved: " + title + " (" + name + ").");
+        } catch (Exception e) {
+            say("Could not save the course: " + e.getMessage());
+        }
     }
 
     // ---------------------------------------------------------------- course editor
@@ -924,6 +1030,18 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     /** Joins the other pilots on this Wi-Fi (same course and mode): their drones in view, standings, a shared start. */
     private void joinMulti(MrSession ms) {
+        holdMulticast();
+        if (ms.startMulti(pilotId(), pilotName())) {
+            prefs.edit().putBoolean("mrMulti", true).apply();
+            say("Racing together as " + pilotName() + ": phones on the same Wi-Fi (or one phone's hotspot) with the same course and "
+                    + "mode see each other. Races start together once everyone holds at the start.");
+        } else {
+            say("Could not open the network for racing together (port " + com.devilcg.goggles2bridge.mr.NetLink.PORT + ").");
+        }
+    }
+
+    /** Some phones drop broadcasts while the screen's Wi-Fi saves power: hold them while listening. */
+    private void holdMulticast() {
         try {
             android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
             if (wm != null && multicast == null) {
@@ -933,13 +1051,6 @@ public class MainActivity extends Activity implements Bridge.Listener {
             }
         } catch (RuntimeException ignored) {
             // broadcasts may still get through
-        }
-        if (ms.startMulti(pilotId(), pilotName())) {
-            prefs.edit().putBoolean("mrMulti", true).apply();
-            say("Racing together as " + pilotName() + ": phones on the same Wi-Fi (or one phone's hotspot) with the same course and "
-                    + "mode see each other. Races start together once everyone holds at the start.");
-        } else {
-            say("Could not open the network for racing together (port " + com.devilcg.goggles2bridge.mr.NetLink.PORT + ").");
         }
     }
 
