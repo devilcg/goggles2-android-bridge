@@ -81,8 +81,21 @@ public final class CourseLoader {
         List<double[]> line = new ArrayList<>();
         JSONArray ln = d.optJSONArray("line");
         if (ln != null) for (int i = 0; i < ln.length(); i++) line.add(vec(ln.getJSONArray(i), 3));
-        return new Course(d.optString("name", name), d.optString("title", name), d.optString("level", ""),
+        Course c = new Course(d.optString("name", name), d.optString("title", name), d.optString("level", ""),
                 d.optString("note", ""), markers, gates, line, 1.0);
+        List<Obstacle.Spec> obs = new ArrayList<>();
+        JSONArray os = d.optJSONArray("obstacles");
+        if (os != null)
+            for (int i = 0; i < os.length(); i++) {
+                JSONObject o = os.getJSONObject(i);
+                double[] p = vec(o.getJSONArray("pos"), 2);
+                obs.add(new Obstacle.Spec(o.optString("type", "bar"), p[0], p[1], o.optDouble("yaw", 0), o.optDouble("zc", Double.NaN),
+                        o.optDouble("size", Double.NaN), o.optDouble("speed", Double.NaN)));
+            }
+        c.setObstacles(obs);
+        JSONObject goals = d.optJSONObject("goals");
+        if (goals != null) { c.gold = goals.optDouble("gold", Double.NaN); c.silver = goals.optDouble("silver", Double.NaN); }
+        return c;
     }
 
     private static double[] vec(JSONArray a, int n) throws JSONException {

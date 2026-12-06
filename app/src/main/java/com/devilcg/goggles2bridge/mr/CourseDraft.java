@@ -37,7 +37,22 @@ public final class CourseDraft {
         }
     }
 
+    /** An obstacle being edited. */
+    public static final class O {
+        public String type;
+        public double x, y, yaw, zc = Double.NaN, size = Double.NaN, speed = Double.NaN;
+        O(String type, double x, double y, double yaw) { this.type = type; this.x = x; this.y = y; this.yaw = yaw; }
+
+        public Obstacle.Spec spec() { return new Obstacle.Spec(type, x, y, yaw, zc, size, speed); }
+
+        /** Height of its middle (m): the type's default unless changed. */
+        public double height() { return new Obstacle(spec()).zc; }
+    }
+
+    public static boolean isObstacle(String type) { return java.util.Arrays.asList(Obstacle.TYPES).contains(type); }
+
     public String name, title, level = "Custom", note = "";
+    public final List<O> obstacles = new ArrayList<>();
     public final List<M> markers = new ArrayList<>();
     public final List<G> gates = new ArrayList<>();
 
@@ -74,7 +89,12 @@ public final class CourseDraft {
                 if (m == null) { m = new M(e.getKey(), 0, 0, 0, 0, size, wall); d.markers.add(m); }
                 m.x = ctr[0]; m.y = ctr[1]; m.z = wall ? ctr[2] : 0; m.yaw = round(yaw, 1); m.wall = wall;
             }
-        for (Course.GateSpec s : c.gateSpecs) {
+        for (Obstacle.Spec s : c.obstacleSpecs()) {
+            O o = new O(s.type, s.x * c.scale, s.y * c.scale, s.yaw);
+            o.zc = s.zc; o.size = s.size; o.speed = s.speed;
+            d.obstacles.add(o);
+        }
+        for (Course.GateSpec s : c.gateSpecs()) {
             String type = "frame".equals(s.type) ? "square" : s.type;      // the old frames become LED squares
             G g = new G(type, s.x * c.scale, s.y * c.scale, s.yaw);
             if (!Double.isNaN(s.zc)) g.zc = s.zc * c.scale;
@@ -90,7 +110,11 @@ public final class CourseDraft {
         for (M m : markers) ms.add(new Course.Marker(m.id, m.size, new double[]{m.x, m.y, m.wall ? m.z : 0}, m.wall, m.yaw));
         List<Course.GateSpec> gs = new ArrayList<>();
         for (G g : gates) gs.add(new Course.GateSpec(g.type, g.x, g.y, g.yaw, g.zc, Double.NaN, 0, 0.5, 0.5, null));
-        return new Course(name, title, level, note, ms, gs, 1.0);
+        Course c = new Course(name, title, level, note, ms, gs, 1.0);
+        List<Obstacle.Spec> os = new ArrayList<>();
+        for (O o : obstacles) os.add(o.spec());
+        c.setObstacles(os);
+        return c;
     }
 
     public M marker(int id) {
@@ -111,6 +135,12 @@ public final class CourseDraft {
         M m = new M(id, x, y, 0, 0, size, false);
         markers.add(m);
         return m;
+    }
+
+    public O addObstacle(String type, double x, double y) {
+        O o = new O(type, x, y, 0);
+        obstacles.add(o);
+        return o;
     }
 
     /** A gate after {@code after} (or at the end with -1), facing along the course from the gate before it. */
@@ -171,7 +201,21 @@ public final class CourseDraft {
             if (!Double.isNaN(g.zc)) b.append(String.format(Locale.US, ", \"zc\": %.3f", g.zc));
             b.append('}');
         }
-        b.append("\n ]\n}\n");
+        b.append("\n ]");
+        if (!obstacles.isEmpty()) {
+            b.append(",\n \"obstacles\": [");
+            for (int i = 0; i < obstacles.size(); i++) {
+                O o = obstacles.get(i);
+                b.append(i == 0 ? "\n" : ",\n").append(String.format(Locale.US, "  {\"type\": \"%s\", \"pos\": [%.3f, %.3f], \"yaw\": %.1f",
+                        o.type, o.x, o.y, o.yaw));
+                if (!Double.isNaN(o.zc)) b.append(String.format(Locale.US, ", \"zc\": %.3f", o.zc));
+                if (!Double.isNaN(o.size)) b.append(String.format(Locale.US, ", \"size\": %.3f", o.size));
+                if (!Double.isNaN(o.speed)) b.append(String.format(Locale.US, ", \"speed\": %.2f", o.speed));
+                b.append('}');
+            }
+            b.append("\n ]");
+        }
+        b.append("\n}\n");
         return b.toString();
     }
 
