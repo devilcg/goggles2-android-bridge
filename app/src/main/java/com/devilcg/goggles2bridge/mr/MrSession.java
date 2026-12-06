@@ -16,6 +16,8 @@ public final class MrSession {
     public final Game game;
     /** The radio's telemetry (attitude, battery, link): fed by a TelemetryLink when the radio is on USB. */
     public final Crsf crsf;
+    /** Chiptune music and effects on the phone. */
+    public final Sfx sfx = new Sfx();
     private volatile TelemetryLink link;
     private final double lensDeg;
     private volatile String calib;
@@ -26,7 +28,12 @@ public final class MrSession {
     /** {@code lensDeg} <= 0: automatic (phone camera 70°, receiver 110°). {@code raceLaps}: 0 practice, else a race.
      *  {@code calibJson}: this source's saved lens calibration, or null. */
     public MrSession(Course course, double lensDeg, int raceLaps, String calibJson) {
-        this.game = new Game(course, now(), raceLaps);
+        this(course, lensDeg, raceLaps, calibJson, new Records());
+    }
+
+    /** With the course's {@code records} (leaderboard and ghost; saved by the caller through {@link Records#onChange}). */
+    public MrSession(Course course, double lensDeg, int raceLaps, String calibJson, Records records) {
+        this.game = new Game(course, now(), raceLaps, records);
         this.crsf = new Crsf(game::attitude);
         this.lensDeg = lensDeg;
         this.calib = calibJson;
@@ -52,6 +59,12 @@ public final class MrSession {
     public MrRenderer renderer(boolean fpvCamera) { return new MrRenderer(this, hfov(fpvCamera)); }
 
     public void restart() { game.restart(now()); }
+
+    /** When the run ends: the radio and the sound. */
+    public void release() {
+        stopTelemetry();
+        sfx.release();
+    }
 
     public String calib() { return calib; }
 

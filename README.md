@@ -166,6 +166,13 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
   the camera from many angles, distances and out to the picture edges: the goggles count 0/15, then **LENS
   CALIBRATED**. Saved per video source (same calib.json format as the PC tool `tools/calibrate.py`) and used from then
   on. Before that the field of view is used (phone camera 70°, receiver 110°; **MR lens** in the developer panel ⚙).
+- **Ghost race**: the best lap ever flown on the course flies again as a translucent violet ghost drone, in view and
+  on the minimap. Beat it and your lap becomes the new ghost.
+- **Sound**: an original 8-bit chiptune soundtrack (faster on the final lap), the 3-2-1 countdown beeps and GO, gate
+  pings, lap / best lap / course record / finish fanfares. From the phone's speaker or earphones (the goggles get
+  video only); music and effects can be turned off separately from the MR card.
+- **Leaderboard**: the ten best laps and the ten best races (3 and 5 laps) of every course are kept on the phone. The
+  race result shows the board and NEW RECORD; the MR card shows and clears it.
 - **Drone attitude (ELRS / Crossfire + EdgeTX radio)**: plug the radio into the same USB hub and the app reads the
   attitude (gyro) the flight controller sends, so the gates turn with the drone even with no marker in view. While
   markers are seen it learns the camera uptilt, the flight controller's axis signs and its yaw drift; when they match,
