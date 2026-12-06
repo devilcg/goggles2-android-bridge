@@ -20,6 +20,7 @@ public final class Records {
     }
 
     private final List<Entry> laps = new ArrayList<>();
+    private final List<Entry> scores = new ArrayList<>();   // arcade time attack, highest first (time = score)
     private final Map<Integer, List<Entry>> races = new TreeMap<>();
     private float[] ghost = new float[0];        // t, x, y, z per sample; t from the start of the lap
     private double ghostTime = Double.NaN;
@@ -72,6 +73,28 @@ public final class Records {
         return i + 1;
     }
 
+    /** An arcade run ended with {@code score}: its place among the ten best, or 0. */
+    public int addScore(int score, long when) {
+        int r = 0;
+        synchronized (this) {
+            if (score > 0) {
+                int i = 0;
+                while (i < scores.size() && scores.get(i).time >= score) i++;
+                if (i < KEEP) {
+                    scores.add(i, new Entry(score, when));
+                    while (scores.size() > KEEP) scores.remove(scores.size() - 1);
+                    r = i + 1;
+                }
+            }
+        }
+        if (r > 0) changed();
+        return r;
+    }
+
+    public synchronized int bestScore() { return scores.isEmpty() ? 0 : (int) scores.get(0).time; }
+
+    public synchronized List<Entry> scores() { return new ArrayList<>(scores); }
+
     public synchronized double ghostTime() { return ghostTime; }
 
     /** The path of a lap of {@code time} s; kept as the ghost when it is the fastest so far. */
@@ -108,6 +131,7 @@ public final class Records {
     public synchronized void clear() {
         laps.clear();
         races.clear();
+        scores.clear();
         ghost = new float[0];
         ghostTime = Double.NaN;
         changed();
@@ -126,6 +150,11 @@ public final class Records {
         for (Map.Entry<Integer, List<Entry>> e : races.entrySet()) {
             b.append('R').append(e.getKey()).append(' ');
             entries(b, e.getValue());
+            b.append('\n');
+        }
+        if (!scores.isEmpty()) {
+            b.append("S ");
+            entries(b, scores);
             b.append('\n');
         }
         if (!Double.isNaN(ghostTime)) {
@@ -153,6 +182,10 @@ public final class Records {
         for (String line : text.split("\n")) {
             try {
                 if (line.startsWith("L ")) parse(line.substring(2), r.laps);
+                else if (line.startsWith("S ")) {
+                    parse(line.substring(2), r.scores);
+                    java.util.Collections.reverse(r.scores);
+                }
                 else if (line.startsWith("R")) {
                     int sp = line.indexOf(' ');
                     List<Entry> l = new ArrayList<>();

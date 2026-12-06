@@ -50,6 +50,13 @@ public final class Game {
         public final int lapRank, raceRank;      // last lap's / the race's place on the board (0: not in the ten)
         public final double[] raceBoard;         // race result: the best races of this many laps
         public final Music music;
+        public final int score, combo, coins, coinsLap;      // combo: gates in a row (0 once it lapsed)
+        public final boolean[] coinTaken;
+        public final String pop;                  // "PERFECT +300" and the like, for 1.2 s
+        public final boolean arcade;
+        public final double timeLeft;             // arcade: seconds left (NaN before the start)
+        public final int arcadeBest, arcadeRank;
+        public final List<Burst> bursts;
 
         Snapshot(Game g, double now, boolean[] passed, int done) {
             this.pose = g.status == Status.LOST ? null : g.predicted(now);
@@ -83,7 +90,21 @@ public final class Game {
             this.raceBoard = new double[rb.size()];
             for (int i = 0; i < rb.size(); i++) raceBoard[i] = rb.get(i).time;
             boolean flying = g.raceLaps > 0 ? g.phase == Phase.RACING : g.started;
-            this.music = !flying ? Music.OFF : g.raceLaps > 0 && g.lap >= g.raceLaps && g.started ? Music.FAST : Music.ON;
+            this.arcade = g.arcade;
+            this.timeLeft = g.arcade && g.started ? Math.max(0, g.deadline - now) : Double.NaN;
+            this.music = !flying ? Music.OFF : (g.raceLaps > 0 && g.lap >= g.raceLaps && g.started) || timeLeft < 6 ? Music.FAST
+                    : Music.ON;
+            this.score = g.score;
+            this.combo = now - g.lastGateT < COMBO_S ? g.combo : 0;
+            this.coins = g.coinsTotal;
+            this.coinsLap = g.coinsLap;
+            this.coinTaken = g.coinTaken.clone();
+            this.pop = g.pop != null && now - g.popT < 1.2 ? g.pop : null;
+            this.arcadeBest = g.records.bestScore();
+            this.arcadeRank = g.arcadeRank;
+            List<Burst> bl = new ArrayList<>();
+            for (Burst b : g.bursts) if (now - b.t < 0.7) bl.add(b);
+            this.bursts = bl;
         }
 
         /** HUD lines for a plain text display (tests, logs). */
@@ -102,7 +123,20 @@ public final class Game {
     public enum Music { OFF, ON, FAST }
 
     /** Sounds the game asks for, in order (drained by the player). */
-    public enum Sound { COUNT, GO, GATE, LAP, BEST, RECORD, FINAL, FINISH, FALSE_START }
+    public enum Sound { COUNT, GO, GATE, LAP, BEST, RECORD, FINAL, FINISH, FALSE_START, COIN, PERFECT, TICK, TIMEUP }
+
+    /** A gate passed this moment: a neon ring bursts out of it (gold when perfect). */
+    public static final class Burst {
+        public final double[] centre, normal, across;
+        public final double size, t;
+        public final boolean perfect;
+        Burst(Gate g, double t, boolean perfect) {
+            centre = g.centre(); normal = g.normal(); across = g.across(); size = g.size(); this.t = t; this.perfect = perfect;
+        }
+    }
+
+    static final double COMBO_S = 4.5, ARCADE_START_S = 20, ARCADE_GATE_S = 3, ARCADE_PERFECT_S = 4, ARCADE_MAX_S = 30;
+    static final double PERFECT = 0.35, COIN_R = 0.2;
 
     /** Race progress for the standings: gates passed since GO (start included), at what race time, and whether the
      *  drone holds at the start ready for a shared countdown. */
@@ -115,6 +149,14 @@ public final class Game {
 
     private final Course course;
     private final Records records;
+    private final boolean arcade;
+    private final double[][] coins;
+    private boolean[] coinTaken;
+    private double[] lastCam;
+    private int score, combo, coinsTotal, coinsLap, arcadeRank, lastTick;
+    private double lastGateT = -1e9, popT = -1e9, deadline;
+    private String pop;
+    private final List<Burst> bursts = new ArrayList<>();
     private volatile boolean holdStart;          // racing others: wait for the shared GO
     private int progress;
     private double progressT;
@@ -153,7 +195,10 @@ public final class Game {
     public Game(Course course, double now, int raceLaps, Records records) {
         this.course = course;
         this.records = records == null ? new Records() : records;
-        this.raceLaps = Math.max(0, raceLaps);
+        this.arcade = raceLaps < 0;
+        this.coins = placeCoins(course);
+        this.coinTaken = new boolean[coins.length];
+        this.raceLaps = Math.max(0, raceLaps);      // < 0: arcade time attack (laps without end, against the clock)
         this.phase = this.raceLaps > 0 ? Phase.WAITING : Phase.PRACTICE;
     }
 
@@ -212,7 +257,32 @@ public final class Game {
                 if (k != lastCount) { lastCount = k; sound(Sound.COUNT); }
                 break;
             }
+            case PRACTICE:
+                if (arcade && started) {
+                    double left = deadline - now;
+                    int sec = (int) Math.ceil(left);
+                    if (left <= 0) {
+                        phase = Phase.FINISHED;
+                        finishTime = now;
+                        total = score;
+                        started = false;
+                        arcadeRank = records.addScore(score, System.currentTimeMillis());
+                        say("TIME UP", false, now);
+                        sound(Sound.TIMEUP);
+                    } else if (sec <= 5 && sec != lastTick) {
+                        lastTick = sec;
+                        sound(Sound.TICK);
+                    }
+                }
+                break;
             case FINISHED:
+                if (arcade && now - finishTime >= RESULT_S) {
+                    course.restart();
+                    started = false;
+                    lap = 0;
+                    phase = Phase.PRACTICE;
+                    break;
+                }
                 if (now - finishTime >= RESULT_S) {
                     course.restart();
                     started = false;
@@ -243,11 +313,17 @@ public final class Game {
             }
             return;
         }
-        if (started) record(cam, now - lapStart);
+        if (started) {
+            record(cam, now - lapStart);
+            collectCoins(cam, now);
+        }
+        lastCam = cam.clone();
         int target = nextGate();
         if (!hit[target]) return;
         g.get(target).passed = true;
         if (phase == Phase.RACING) { progress++; progressT = now - goTime; }
+        if (!started) startRun(now);
+        scoreGate(g.get(target), cam, now);
         if (!started) {
             started = true;
             lap = 1;
@@ -273,6 +349,8 @@ public final class Game {
             course.restart();
             g = course.gates;
             g.get(0).passed = true;
+            coinTaken = new boolean[coins.length];
+            coinsLap = 0;
             if (phase == Phase.RACING) {
                 raceTimes.add(last);
                 if (raceTimes.size() >= raceLaps) {
@@ -305,8 +383,11 @@ public final class Game {
         raceTimes.clear();
         started = false;
         lap = 0;
-        lapRank = raceRank = 0;
+        lapRank = raceRank = arcadeRank = 0;
         trailN = 0;
+        score = coinsTotal = coinsLap = combo = 0;
+        coinTaken = new boolean[coins.length];
+        if (arcade) phase = Phase.PRACTICE;
         best = last = delta = Double.NaN;
         if (raceLaps > 0) {
             phase = Phase.WAITING;
@@ -318,6 +399,63 @@ public final class Game {
     public synchronized List<Double> laps() { return new ArrayList<>(laps); }
 
     public Records records() { return records; }
+
+    // ---------------------------------------------------------------- coins, score, arcade
+
+    /** Coins along the racing line every ~0.6 m, none right at a gate. */
+    static double[][] placeCoins(Course course) {
+        Track t = new Track(course);
+        List<double[]> out = new ArrayList<>();
+        for (int i = 0; i < t.pts.length; i += 5) {
+            double[] p = t.pts[i];
+            boolean near = false;
+            for (Gate g : course.gates()) if (V.norm(V.sub(p, g.centre())) < 0.45 || V.norm(V.sub(p, g.base)) < 0.3) near = true;
+            if (!near && p[2] > 0.08) out.add(p.clone());
+        }
+        return out.toArray(new double[0][]);
+    }
+
+    public double[][] coins() { return coins; }
+
+    /** A new practice lap run, race or arcade run starts at the start gate. */
+    private void startRun(double now) {
+        coinTaken = new boolean[coins.length];
+        coinsLap = 0;
+        combo = 0;
+        if (arcade || phase == Phase.RACING) { score = 0; coinsTotal = 0; }
+        if (arcade) { deadline = now + ARCADE_START_S; lastTick = 0; arcadeRank = 0; }
+    }
+
+    private void collectCoins(double[] cam, double now) {
+        double[] a = lastCam != null && V.norm(V.sub(cam, lastCam)) < 1.5 ? lastCam : cam;
+        double[] ab = V.sub(cam, a);
+        double len2 = V.dot(ab, ab);
+        for (int i = 0; i < coins.length; i++) {
+            if (coinTaken[i]) continue;
+            double k = len2 < 1e-9 ? 0 : Math.max(0, Math.min(1, V.dot(V.sub(coins[i], a), ab) / len2));
+            if (V.norm(V.sub(coins[i], V.add(a, V.mul(ab, k)))) > COIN_R) continue;
+            coinTaken[i] = true;
+            coinsLap++;
+            coinsTotal++;
+            score += 10;
+            sound(Sound.COIN);
+        }
+    }
+
+    private void scoreGate(Gate gate, double[] cam, double now) {
+        double off = gate.offCentre(cam);
+        boolean perfect = off < PERFECT;
+        combo = now - lastGateT < COMBO_S ? combo + 1 : 1;
+        lastGateT = now;
+        int pts = (100 + (perfect ? 100 : 0)) * Math.min(combo, 5);
+        score += pts;
+        pop = (perfect ? "PERFECT +" : "+") + pts;
+        popT = now;
+        bursts.add(new Burst(gate, now, perfect));
+        while (bursts.size() > 8) bursts.remove(0);
+        if (perfect) sound(Sound.PERFECT);
+        if (arcade && started) deadline = Math.min(now + ARCADE_MAX_S, deadline + (perfect ? ARCADE_PERFECT_S : ARCADE_GATE_S));
+    }
 
     /** Racing others: hold at the start until {@link #syncStart}. */
     public void holdStart(boolean hold) { holdStart = hold; }

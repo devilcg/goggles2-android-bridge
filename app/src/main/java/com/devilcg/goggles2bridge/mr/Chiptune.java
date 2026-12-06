@@ -155,6 +155,30 @@ public final class Chiptune {
                     u += e[i];
                 }
                 break;
+            case COIN:                                          // tiny sparkly triple blip
+                o = new float[ms(0.22)];
+                note(o, 0, ms(0.035), hz(91), 1, 0.2, 6);
+                note(o, ms(0.035), ms(0.035), hz(96), 1, 0.2, 6);
+                note(o, ms(0.07), ms(0.14), hz(100), 1, 0.2, 14);
+                break;
+            case PERFECT:                                       // a bright upward sweep with a sparkle on top
+                o = new float[ms(0.55)];
+                for (int i = 0; i < 8; i++) note(o, ms(i * 0.025), ms(0.05), hz(76 + i * 2), 0, 0.16, 6);
+                note(o, ms(0.2), ms(0.32), hz(98), 1, 0.2, 7);
+                note(o, ms(0.2), ms(0.32), hz(91), 1, 0.12, 7);
+                break;
+            case TICK:                                          // last seconds of the arcade clock
+                o = new float[ms(0.12)];
+                note(o, 0, ms(0.05), hz(93), 0, 0.3, 20);
+                note(o, 0, ms(0.03), 6000, 3, 0.08, 60);
+                break;
+            case TIMEUP:                                        // falling "game over"
+                o = new float[ms(1.6)];
+                int[] fall = {72, 71, 70, 69, 68, 67, 66, 65};
+                for (int i = 0; i < fall.length; i++) note(o, ms(i * 0.09), ms(0.09), hz(fall[i]), 0, 0.24, 2);
+                note(o, ms(0.78), ms(0.7), hz(53), 0, 0.3, 2);
+                note(o, ms(0.78), ms(0.7), hz(41), 2, 0.35, 2);
+                break;
             default:                                            // FALSE_START: low buzz
                 o = new float[ms(0.7)];
                 note(o, 0, ms(0.6), hz(40), 0, 0.35, 1);
