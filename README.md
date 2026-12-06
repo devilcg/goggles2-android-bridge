@@ -166,6 +166,15 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
   the camera from many angles, distances and out to the picture edges: the goggles count 0/15, then **LENS
   CALIBRATED**. Saved per video source (same calib.json format as the PC tool `tools/calibrate.py`) and used from then
   on. Before that the field of view is used (phone camera 70°, receiver 110°; **MR lens** in the developer panel ⚙).
+- **Phone DVR**: records exactly what the goggles get (gates and OSD included) as MP4 in the gallery (Movies/AERORUSH):
+  ● REC on the main screen's "Recording & picture" card, or every flight automatically; REC shows in the goggles.
+- **NO SIGNAL snow**: when the drone's video stops, or the receiver shows its flat blue / black screen, the goggles
+  show snow and NO SIGNAL instead of a frozen picture; the phone warns too.
+- **Picture shape**: 4:3 original (bars), 16:9 stretched, or 16:9 filled (cropped), switchable while sending.
+- **VTX channel plan (Wi-Fi race)**: say your channel and the pilots on the same Wi-Fi get low-interference channels
+  (2: R1 R8, 3: R1 R4 R8, 4: R1 R3 R6 R8, 5: R1 R2 F2 F4 E5, 6: IMD6C); clashes show in red.
+- **Latency**: the phone's part (picture in → goggles USB) is measured live; a full-screen clock and a photo guide
+  measure the whole delay.
 - **Print markers from the app**: MR screen → 🖨 Print: the course's markers at **true size** to a printer or a PDF,
   a 10 cm ruler on every page to check the scale, markers bigger than A4 in pieces to cut and tape (20 cm = two A4
   pages). The lens calibration board prints from there too. Works for your own ★ courses.

@@ -86,6 +86,7 @@ final class UvcSource implements VideoEncoder.Source {
             camera.setPreviewSize(best.width, best.height, format);
         }
         scaler = new GlScaler(target, width, height, best.width, best.height, mr == null ? null : mr.renderer(true));
+        scaler.watchFlat = true;
         camera.setPreviewDisplay(scaler.input());
         camera.startPreview();
         described = "analog receiver " + name(device) + ", " + best.width + "x" + best.height

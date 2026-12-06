@@ -46,6 +46,8 @@ final class GlScaler {
     private long lastFrameNs = System.nanoTime(), flatSinceNs = -1;
     private int frameCount;
     private boolean flat;
+    /** Analog receiver: its flat no-video screen counts as lost signal (not for phone cameras: a blank wall is fine). */
+    volatile boolean watchFlat;
     private final java.nio.ByteBuffer px = java.nio.ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder());
     private final Runnable watchdog = new Runnable() {
         @Override public void run() {
@@ -178,7 +180,7 @@ final class GlScaler {
         }
         GLES20.glViewport(x, y, w, h);
         drawPicture();
-        if (++frameCount % 5 == 0) flat = isFlat(x, y, w, h);
+        if (watchFlat && ++frameCount % 5 == 0) flat = isFlat(x, y, w, h);
         if (flat) {                                     // the receiver lost the drone: its blue / black screen becomes snow
             if (flatSinceNs < 0) flatSinceNs = lastFrameNs;
             if (lastFrameNs - flatSinceNs > 400_000_000L) {
