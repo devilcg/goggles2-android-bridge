@@ -19,6 +19,8 @@ import java.util.List;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
+import org.opencv.core.Size;
+import org.opencv.imgproc.CLAHE;
 import org.opencv.imgproc.Imgproc;
 
 public final class MrRenderer {
@@ -33,11 +35,14 @@ public final class MrRenderer {
     private static final String FS_T = "precision mediump float; varying vec2 vTex; uniform sampler2D sTex;\n"
             + "void main() { gl_FragColor = texture2D(sTex, vTex); }\n";
 
+    private final MrSession session;
     private final Game game;
     private final double hfov;
     private int outW, outH, detW, detH;
-    private CameraModel cam;
-    private MarkerTracker tracker;
+    private volatile CameraModel cam;
+    private volatile MarkerTracker tracker;
+    private volatile LensCalibrator calibrator;     // while a lens calibration runs
+    private CLAHE clahe;
     private Track track;
 
     // offscreen copy for the tracker
@@ -67,8 +72,9 @@ public final class MrRenderer {
     private int vx, vy, vw, vh;
 
     /** {@code hfovDeg}: the camera's horizontal field of view, used without a calibration. */
-    public MrRenderer(Game game, double hfovDeg) {
-        this.game = game;
+    public MrRenderer(MrSession session, double hfovDeg) {
+        this.session = session;
+        this.game = session.game;
         this.hfov = hfovDeg;
     }
 
@@ -82,7 +88,8 @@ public final class MrRenderer {
         double s = Math.min(1.0, DETECT_MAX / (double) Math.max(inW, inH));
         detW = Math.max(2, (int) Math.round(inW * s) & ~1);
         detH = Math.max(2, (int) Math.round(inH * s) & ~1);
-        cam = CameraModel.fromHfov(detW, detH, hfov);
+        CameraModel calibrated = CameraModel.fromCalib(session.calib(), detW, detH);
+        cam = calibrated != null ? calibrated : CameraModel.fromHfov(detW, detH, hfov);
         tracker = new MarkerTracker(game.course(), cam);
         track = new Track(game.course());
         int ng = game.course().gates().size();
@@ -178,13 +185,38 @@ public final class MrRenderer {
             rgba.put(0, 0, bytes);
             Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY);
             Core.flip(gray, flipped, 0);                  // OpenGL rows run bottom-up
-            MarkerTracker.Result r = tracker.update(flipped);
+            if (clahe == null) clahe = Imgproc.createCLAHE(2.0, new Size(8, 8));
+            clahe.apply(flipped, gray);                   // local contrast: dim rooms, analog haze
+            if (session.calibrating()) {
+                calibrate(gray, t);
+                game.update(null, null, t);
+                return;
+            }
+            if (calibrator != null) { calibrator.release(); calibrator = null; }   // cancelled
+            MarkerTracker.Result r = tracker.update(gray);
             game.update(r.pose, r.seen, t);
         } catch (RuntimeException e) {
             game.update(null, null, t);
         } finally {
             busy = false;
         }
+    }
+
+    /** One picture of a lens calibration; with enough views, solve and switch to the new lens. */
+    private void calibrate(Mat g, double t) {
+        if (calibrator == null) calibrator = new LensCalibrator(detW, detH);
+        if (calibrator.add(g, t) < LensCalibrator.VIEWS) return;
+        String json = calibrator.solve();
+        calibrator.release();
+        calibrator = null;
+        CameraModel c = CameraModel.fromCalib(json, detW, detH);
+        if (c != null) {
+            MarkerTracker old = tracker;
+            cam = c;
+            tracker = new MarkerTracker(game.course(), c);
+            old.release();
+        }
+        session.calibrationDone(c != null ? json : null);
     }
 
     // ---------------------------------------------------------------- scene
@@ -355,6 +387,15 @@ public final class MrRenderer {
         scene.board = null;
         scene.nextLabel = null;
         scene.drone = null;
+        LensCalibrator lc = calibrator;
+        scene.calibViews = session.calibrating() ? (lc != null ? lc.views() : 0) : -1;
+        float[] pts = lc != null ? lc.seen : new float[0];
+        float[] o = new float[pts.length];
+        for (int i = 0; i + 1 < pts.length; i += 2) {
+            float[] q = toOsd(new double[]{pts[i], pts[i + 1]});
+            o[i] = q[0]; o[i + 1] = q[1];
+        }
+        scene.calibPoints = o;
         if (s.pose == null) return;
         List<Gate> gates = game.course().gates();
         if (!gates.isEmpty()) {
@@ -424,6 +465,7 @@ public final class MrRenderer {
             Handler h = new Handler(w.getLooper());
             h.post(() -> {
                 if (tracker != null) tracker.release();
+                if (calibrator != null) calibrator.release();
                 if (rgba != null) { rgba.release(); gray.release(); flipped.release(); }
             });
             w.quitSafely();

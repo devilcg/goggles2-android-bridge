@@ -29,6 +29,8 @@ public final class Osd {
         public float[] nextLabel;      // anchor above the next gate
         public double[] drone;         // world x, y
         public double heading;         // radians, world (0 = +y)
+        public int calibViews = -1;    // lens calibration: views kept, -1 when none runs
+        public float[] calibPoints = new float[0];   // board corners seen (x, y pairs)
     }
 
     static final int CYAN = 0xFF00E5FF, GREEN = 0xFF2EE59D, ORANGE = 0xFFFF7A00, GOLD = 0xFFFFD166, RED = 0xFFFF5C6C,
@@ -76,6 +78,7 @@ public final class Osd {
 
     public void draw(Game.Snapshot s, Scene sc0) {
         c.drawColor(0, PorterDuff.Mode.CLEAR);
+        if (sc0 != null && sc0.calibViews >= 0) { calibration(sc0); return; }
         tracking(s);
         minimap(s, sc0);
         inWorld(s, sc0);
@@ -321,6 +324,9 @@ public final class Osd {
                     fancy(String.format(Locale.US, "%s  %+.2f", time(s.last), s.delta), W / 2f, 130, 30,
                             faster ? 0xFFBEFFDC : 0xFFFFC8C8, faster ? GREEN : RED, 3.5f, true, Paint.Align.CENTER);
                 }
+            } else if ("LENS CALIBRATED".equals(s.toast) || "CALIBRATION FAILED".equals(s.toast)) {
+                fancy(s.toast, W / 2f, 90, 44, s.toastGood ? 0xFFBEFFDC : 0xFFFFC8C8, s.toastGood ? GREEN : RED, 4.5f, true,
+                        Paint.Align.CENTER);
             } else if ("GO!".equals(s.toast) || "RESTART".equals(s.toast)) {
                 fancy(s.toast, W / 2f, 150, 92, Color.WHITE, 0xFFFFC83C, 7, true, Paint.Align.CENTER);
             } else {
@@ -339,6 +345,23 @@ public final class Osd {
             pill(W / 2f - 170, 24, W / 2f + 170, 68, 22, PILL);
             plain("SHOW THE COURSE MARKERS", W / 2f, 54, 19, Color.WHITE, Paint.Align.CENTER);
         }
+    }
+
+    /** Lens calibration: the board corners found, how many views are kept, what to do. */
+    private void calibration(Scene sc0) {
+        fill.setShader(null);
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(CYAN);
+        for (int i = 0; i + 1 < sc0.calibPoints.length; i += 2) c.drawCircle(sc0.calibPoints[i], sc0.calibPoints[i + 1], 5, fill);
+        pill(W / 2f - 300, 24, W / 2f + 300, 128, 26, 0xE00C0E14);
+        fancy("LENS CALIBRATION  " + sc0.calibViews + "/" + LensCalibrator.VIEWS, W / 2f, 72, 34, Color.WHITE, 0xFF78F5FF, 3.5f,
+                false, Paint.Align.CENTER);
+        plain("Show the printed board from many angles, near and far, centre and edges", W / 2f, 108, 17, 0xCCFFFFFF,
+                Paint.Align.CENTER);
+        float w = 560, x0 = W / 2f - w / 2;
+        pill(x0, 140, x0 + w, 152, 6, 0x66FFFFFF);
+        fill.setColor(CYAN);
+        c.drawRoundRect(new RectF(x0, 140, x0 + w * Math.min(1f, sc0.calibViews / (float) LensCalibrator.VIEWS), 152), 6, 6, fill);
     }
 
     static String time(double sec) {

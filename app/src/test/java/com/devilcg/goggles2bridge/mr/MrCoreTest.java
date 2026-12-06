@@ -152,7 +152,7 @@ public class MrCoreTest {
         Gate g = c.gates().get(i);
         double[] mid = g.centre();
         for (double o : new double[]{-0.2, -0.2, 0.2}) {
-            t[0] += 0.5;                                               // > POSE_HOLD_S: no smoothing between steps
+            t[0] += 0.6;                                               // > POSE_HOLD_S: no smoothing between steps
             game.update(lookingForward(V.add(mid, V.mul(g.n, o))), new int[]{0}, t[0]);
         }
     }
@@ -247,6 +247,55 @@ public class MrCoreTest {
         assertTrue(game.snapshot(t[0] + 5).resultLeft > 3);
         hover(game, c, 10.5, t);                                       // result shown, then the next countdown
         assertEquals(Game.Phase.COUNTDOWN, game.snapshot(t[0]).phase);
+    }
+
+    @Test public void motionPredictsPositionAndTurn() {
+        Motion m = new Motion();
+        // camera moving +y at 2 m/s and turning about z at 1 rad/s, measured every 1/30 s
+        for (int i = 0; i <= 6; i++) {
+            double t = i / 30.0;
+            double[] Rz = V.rodrigues(new double[]{0, 0, t});                // camera-to-world turn
+            double[] R = V.mm(V.tr(V.mm(Rz, V.tr(lookingForward(new double[]{0, 0, 0}).R))), new double[]{1, 0, 0, 0, 1, 0, 0, 0, 1});
+            Pose p = new Pose(R, V.mul(V.mv(R, new double[]{0, 2 * t, 0.5}), -1));
+            m.measured(p, t);
+        }
+        Pose q = m.predict(0.2 + 0.1, 0.5);                                  // 0.1 s after the last measurement
+        assertEquals(2 * 0.3, q.position()[1], 0.01);            // the speed is smoothed in over a few frames
+        double[] turn = V.rotvec(V.mm(V.tr(q.R), V.tr(V.tr(lookingForward(new double[]{0, 0, 0}).R))));
+        assertEquals(0.3, turn[2], 0.01);
+        assertEquals(2 * 0.7, m.predict(5, 0.5).position()[1], 0.02);       // capped at 0.5 s past
+    }
+
+    @Test public void passesCountThroughABriefMarkerGap() {
+        Course c = room();
+        Game game = new Game(c, 0);
+        Gate g = c.gates().get(0);
+        double[] mid = g.centre();
+        double t = 0;
+        for (double o = -0.5; o <= -0.1 + 1e-9; o += 0.1) {                  // flying at 3 m/s toward the start gate
+            t += 1 / 30.0;
+            game.update(lookingForward(V.add(mid, V.mul(g.n, o))), new int[]{0}, t);
+        }
+        assertFalse(game.snapshot(t).started);
+        for (int k = 0; k < 6; k++) { t += 1 / 30.0; game.update(null, null, t); }   // markers lost: blur in the gate
+        Game.Snapshot s = game.snapshot(t);
+        assertEquals(Game.Status.HOLDING, s.status);
+        assertTrue(s.started);                                              // the predicted path crossed the gate
+    }
+
+    @Test public void calibrationJsonScalesToTheDetectionSize() {
+        String json = "{\"K\": [[400.0, 0, 360.0], [0, 410.0, 240.0], [0, 0, 1]], \"dist\": [-0.31, 0.12, 0.001, -0.002, -0.02],"
+                + " \"size\": [720, 480], \"rms\": 0.41}";
+        CameraModel c = CameraModel.fromCalib(json, 720, 480);
+        assertEquals(400, c.fx, 1e-9);
+        assertEquals(-0.31, c.dist[0], 1e-12);
+        CameraModel half = CameraModel.fromCalib(json, 360, 240);
+        assertEquals(200, half.fx, 1e-9);
+        assertEquals(120, half.cy, 1e-9);
+        assertNull(CameraModel.fromCalib(json, 1280, 720));                // another picture shape: not used
+        assertNull(CameraModel.fromCalib("{broken", 720, 480));
+        double[] p = c.toPixel(new double[]{0.5, 0.3, 1});                  // barrel distortion pulls edge points in
+        assertTrue(p[0] < 400 * 0.5 + 360);
     }
 
     private static int count(boolean[] b) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One run with MR gates on: the course and its lap game, kept while the encoder restarts (a new GlScaler and
-// MrRenderer each time), so a lap is not lost when the encoder steps down.
+// MrRenderer each time), so a lap is not lost when the encoder steps down. Also the lens: a saved calibration for this
+// video source (calib.json text), or a field of view; and a lens calibration the pilot can start while flying.
 package com.devilcg.goggles2bridge.mr;
 
 import android.os.SystemClock;
@@ -9,14 +10,22 @@ public final class MrSession {
     /** Field of view used without a calibration: a phone camera, and a wide analog FPV camera. */
     public static final double PHONE_HFOV = 70, FPV_HFOV = 110;
 
+    /** Told when a lens calibration ends (on the tracker thread): calib.json text, or null when it failed. */
+    public interface CalibrationListener { void done(String calibJson); }
+
     public final Game game;
     private final double lensDeg;
+    private volatile String calib;
+    private volatile boolean calibrating;
+    private volatile CalibrationListener listener;
     private static Boolean openCv;
 
-    /** {@code lensDeg} <= 0: automatic (phone camera 70°, receiver 110°). {@code raceLaps}: 0 practice, else a race. */
-    public MrSession(Course course, double lensDeg, int raceLaps) {
+    /** {@code lensDeg} <= 0: automatic (phone camera 70°, receiver 110°). {@code raceLaps}: 0 practice, else a race.
+     *  {@code calibJson}: this source's saved lens calibration, or null. */
+    public MrSession(Course course, double lensDeg, int raceLaps, String calibJson) {
         this.game = new Game(course, now(), raceLaps);
         this.lensDeg = lensDeg;
+        this.calib = calibJson;
     }
 
     static double now() { return SystemClock.elapsedRealtimeNanos() / 1e9; }
@@ -36,7 +45,27 @@ public final class MrSession {
 
     public double hfov(boolean fpvCamera) { return lensDeg > 0 ? lensDeg : fpvCamera ? FPV_HFOV : PHONE_HFOV; }
 
-    public MrRenderer renderer(boolean fpvCamera) { return new MrRenderer(game, hfov(fpvCamera)); }
+    public MrRenderer renderer(boolean fpvCamera) { return new MrRenderer(this, hfov(fpvCamera)); }
 
     public void restart() { game.restart(now()); }
+
+    public String calib() { return calib; }
+
+    public boolean calibrating() { return calibrating; }
+
+    public void setCalibrationListener(CalibrationListener l) { listener = l; }
+
+    /** Starts a lens calibration: the tracker looks for the ChArUco board instead of the course markers. */
+    public void startCalibration() { calibrating = true; }
+
+    public void cancelCalibration() { calibrating = false; }
+
+    /** From the renderer when the calibration ends. */
+    void calibrationDone(String json) {
+        calibrating = false;
+        if (json != null) calib = json;
+        game.notice(json != null ? "LENS CALIBRATED" : "CALIBRATION FAILED", json != null, now());
+        CalibrationListener l = listener;
+        if (l != null) l.done(json);
+    }
 }

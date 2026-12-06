@@ -22,6 +22,44 @@ public final class CameraModel {
         return new CameraModel(width, height, f, f, width / 2.0, height / 2.0, null);
     }
 
+    /** From calib.json text (K, dist, size: the PC tool or the app's calibration), scaled to {@code width} x
+     *  {@code height}; null when it is missing, broken, or for a picture of another shape. */
+    public static CameraModel fromCalib(String json, int width, int height) {
+        if (json == null) return null;
+        try {
+            double[] n = numbers(json, "\"K\"", 9), d = numbers(json, "\"dist\"", -1), sz = numbers(json, "\"size\"", 2);
+            if (n == null || sz == null || sz[0] <= 0 || sz[1] <= 0) return null;
+            if (Math.abs(sz[0] / sz[1] - width / (double) height) > 0.02) return null;    // another picture shape
+            double sx = width / sz[0], sy = height / sz[1];
+            double[] dist = new double[5];
+            if (d != null) System.arraycopy(d, 0, dist, 0, Math.min(5, d.length));
+            return new CameraModel(width, height, n[0] * sx, n[4] * sy, n[2] * sx, n[5] * sy, dist);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** The numbers inside the bracket after {@code key} (nested brackets flattened); count -1 = any. */
+    static double[] numbers(String json, String key, int count) {
+        int k = json.indexOf(key);
+        if (k < 0) return null;
+        int a = json.indexOf('[', k);
+        if (a < 0) return null;
+        int depth = 0, b = a;
+        for (; b < json.length(); b++) {
+            char c = json.charAt(b);
+            if (c == '[') depth++;
+            else if (c == ']' && --depth == 0) break;
+        }
+        String[] parts = json.substring(a, b).replace("[", " ").replace("]", " ").split(",");
+        java.util.List<Double> out = new java.util.ArrayList<>();
+        for (String p : parts) if (!p.trim().isEmpty()) out.add(Double.parseDouble(p.trim()));
+        if (count >= 0 && out.size() != count) return null;
+        double[] r = new double[out.size()];
+        for (int i = 0; i < r.length; i++) r[i] = out.get(i);
+        return r;
+    }
+
     /** Camera-frame point -> pixel (z must be > 0). */
     public double[] toPixel(double[] p) {
         double x = p[0] / p[2], y = p[1] / p[2];

@@ -161,8 +161,15 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
   opening sized to the old frame, so desk courses get small gates). Print
   markers with *Print markers* on the [web version](https://devilcg.github.io/bangguseok-drone-ar/) or
   `python mr_gates.py --print-markers --course courses/aerorush_room01.json`.
-- **Lens**: no calibration; the focal length comes from a field of view: phone camera 70°, receiver 110° by default.
-  If gates seem to float off the markers, try 100° / 130° under **MR lens** in the developer panel (⚙).
+- **Lens calibration (recommended for wide FPV cameras)**: print the [ChArUco board](docs/charuco-board.pdf) on A4 and
+  stick it flat (its size does not matter). While sending, tap **MR gates → Calibrate the lens** and show the board to
+  the camera from many angles, distances and out to the picture edges: the goggles count 0/15, then **LENS
+  CALIBRATED**. Saved per video source (same calib.json format as the PC tool `tools/calibrate.py`) and used from then
+  on. Before that the field of view is used (phone camera 70°, receiver 110°; **MR lens** in the developer panel ⚙).
+- **Tracking while flying**: when the markers drop out for a moment (blur, out of view) the pose carries on at its
+  last speed and turn for up to 0.5 s, and gates flown through meanwhile still count. Each frame is also drawn with the
+  pose moved forward to that frame's moment, so gates lag less. The detector is tuned for small, blurred, noisy
+  markers (local contrast CLAHE, sub-pixel corners) and copes with dim rooms.
 - **Without a receiver**: ① falls back to the phone's back camera; hold the phone and walk the course.
 - Inside: the picture is read back through OpenGL at 960 px or less, OpenCV (ArUco 4x4_50, solvePnP) gives the camera
   pose, the gates are drawn far to near as triangles into the same frame; the OSD is drawn with Canvas 15 times a
