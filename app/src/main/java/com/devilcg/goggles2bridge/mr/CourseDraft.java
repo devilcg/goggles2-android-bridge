@@ -12,6 +12,7 @@ public final class CourseDraft {
     public static final String[] TYPES = {"ring", "small", "cube", "double", "flag", "hex", "square"};
     public static final String[] TYPE_LABELS = {"Pole ring", "Checker ring", "Cube", "Double (top)", "Flag (round it)",
             "LED hexagon", "LED square"};
+    public static final String[] TYPE_LABELS_KO = {"폴 링", "체커 링", "큐브", "더블 (위쪽)", "깃발 (돌기)", "LED 육각", "LED 사각"};
 
     public static final class M {
         public int id;
