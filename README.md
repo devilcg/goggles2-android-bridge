@@ -24,7 +24,8 @@ Features of the **bridge app itself**, with or without the MR gates: the main sc
 - **⏱ Latency**: the phone's part (picture in → goggles USB) shown live while sending; a full-screen clock and a photo
   guide measure the whole glass-to-glass delay.
 
-MR gates features, separately: **[MR gates](#mr-gates-bangguseok-drone-ar-app-version)**: virtual race gates on printed markers — course
+MR gates features, separately: **[MR gates](#mr-gates-bangguseok-drone-ar-app-version)**: virtual race gates on printed markers — **obstacles
+(spinning bar, sliding wall, laser)**, **gates placed by hovering**, **a room campaign (3 stars, 10 levels)**, course
 editor, marker map measuring, marker printing, coins / PERFECT / combos, time attack, ghost, chiptune sound,
 leaderboards, Wi-Fi races, course sharing, drone attitude over ELRS, English / Korean screens.
 
