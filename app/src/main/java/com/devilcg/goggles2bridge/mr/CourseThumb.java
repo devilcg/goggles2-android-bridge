@@ -13,6 +13,7 @@ public final class CourseThumb extends View {
     private double[][] line = new double[0][];
     private double[][] gates = new double[0][];
     private String[] types = new String[0];
+    private double[][] obstacles = new double[0][];
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float d;
 
@@ -28,6 +29,8 @@ public final class CourseThumb extends View {
         gates = new double[c.gates().size()][];
         types = new String[gates.length];
         for (int i = 0; i < gates.length; i++) { gates[i] = c.gates().get(i).base; types[i] = c.gates().get(i).type; }
+        obstacles = new double[c.obstacles().size()][];
+        for (int i = 0; i < obstacles.length; i++) obstacles[i] = c.obstacles().get(i).base;
         invalidate();
     }
 
@@ -54,6 +57,14 @@ public final class CourseThumb extends View {
             p.setStrokeWidth(2.5f * d);
             p.setColor(0xE6E1E4EB);
             c.drawPath(path, p);
+        }
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2 * d);
+        p.setColor(0xFFFF3A4C);
+        for (double[] o : obstacles) {
+            float x = (float) (ox + (o[0] - x0) * sc), y = (float) (oy - (o[1] - y0) * sc);
+            c.drawLine(x - 3 * d, y - 3 * d, x + 3 * d, y + 3 * d, p);
+            c.drawLine(x - 3 * d, y + 3 * d, x + 3 * d, y - 3 * d, p);
         }
         p.setStyle(Paint.Style.FILL);
         for (int i = gates.length - 1; i >= 0; i--) {

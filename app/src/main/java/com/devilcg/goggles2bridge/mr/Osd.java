@@ -74,8 +74,14 @@ public final class Osd {
     private final float mx0 = W - 250, my0 = 18, mw = 230, mh = 200;
     private double lox, loy, sc, offX, offY;
 
-    public Osd(Track track, List<Gate> gates) {
+    private final double[][] obstaclePos;
+
+    public Osd(Track track, List<Gate> gates) { this(track, gates, new java.util.ArrayList<>()); }
+
+    public Osd(Track track, List<Gate> gates, List<Obstacle> obstacles) {
         this.track = track;
+        obstaclePos = new double[obstacles.size()][];
+        for (int i = 0; i < obstaclePos.length; i++) obstaclePos[i] = obstacles.get(i).base;
         gatePos = new double[gates.size()][];
         gateType = new String[gates.size()];
         double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
@@ -85,6 +91,7 @@ public final class Osd {
         }
         for (double[] p : track.pts) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
         for (double[] p : gatePos) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+        for (double[] p : obstaclePos) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
         double pad = 26;
         sc = Math.min((mw - 2 * pad) / Math.max(x1 - x0, 0.1), (mh - 2 * pad) / Math.max(y1 - y0, 0.1));
         lox = x0; loy = y0;
@@ -102,6 +109,14 @@ public final class Osd {
 
     public void draw(Game.Snapshot s, Scene sc0) {
         c.drawColor(0, PorterDuff.Mode.CLEAR);
+        if (s.hitAge < 0.45) {                          // touched an obstacle: red edges
+            int a = (int) (170 * (1 - s.hitAge / 0.45));
+            fill.setShader(new android.graphics.RadialGradient(W / 2f, H / 2f, W * 0.62f, new int[]{0, 0, (a << 24) | 0xFF2030},
+                    new float[]{0f, 0.62f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+            fill.setStyle(Paint.Style.FILL);
+            c.drawRect(0, 0, W, H, fill);
+            fill.setShader(null);
+        }
         if (sc0 != null && sc0.calibViews >= 0) { calibration(sc0); return; }
         if (sc0 != null && sc0.mapping) { mapping(sc0); return; }
         tracking(s);
@@ -119,6 +134,7 @@ public final class Osd {
             plain("REC", W / 2f - 16, 36, 17, Color.WHITE, Paint.Align.LEFT);
         }
         if (sc0 != null && !sc0.standings.isEmpty() && s.phase != Game.Phase.FINISHED) standings(s, sc0);
+        if (s.placing != null) { placing(s); return; }
         if (s.phase == Game.Phase.FINISHED) result(s, sc0);
         else toast(s, sc0);
     }
@@ -247,6 +263,13 @@ public final class Osd {
                 c.drawPath(leg, line);
             }
         }
+        line.setColor(RED);
+        line.setStrokeWidth(4);
+        for (double[] o : obstaclePos) {                 // obstacles: red crosses
+            float x = mapX(o[0]), y = mapY(o[1]);
+            c.drawLine(x - 7, y - 7, x + 7, y + 7, line);
+            c.drawLine(x - 7, y + 7, x + 7, y - 7, line);
+        }
         for (int i = 0; i < gatePos.length; i++) {
             float x = mapX(gatePos[i][0]), y = mapY(gatePos[i][1]);
             if (i == 0) {
@@ -365,9 +388,9 @@ public final class Osd {
         if (s.combo >= 2)
             fancy("×" + Math.min(s.combo, 5) + " COMBO", x1 - 6, y + 32, 26, 0xFFFFC08A, ORANGE, 3, true, Paint.Align.RIGHT);
         if (s.pop != null) {
-            boolean perfect = s.pop.startsWith("PERFECT");
-            fancy(s.pop, W / 2f, H / 2f + 120, perfect ? 40 : 30, perfect ? 0xFFFFEC78 : Color.WHITE, perfect ? 0xFFFF9600 : 0xFFA0FAFF,
-                    4, true, Paint.Align.CENTER);
+            boolean perfect = s.pop.startsWith("PERFECT"), hit = s.pop.startsWith("HIT");
+            fancy(s.pop, W / 2f, H / 2f + 120, perfect || hit ? 40 : 30, hit ? 0xFFFFC8C8 : perfect ? 0xFFFFEC78 : Color.WHITE,
+                    hit ? RED : perfect ? 0xFFFF9600 : 0xFFA0FAFF, 4, true, Paint.Align.CENTER);
         }
         if (s.arcade && s.phase != Game.Phase.FINISHED) {
             pill(W / 2f - 120, H - 70, W / 2f + 120, H - 26, 22, PILL);
@@ -399,11 +422,43 @@ public final class Osd {
             fancy("BEST " + time(s.best), W - 36, y, 26, 0xFFBEFFDC, GREEN, 3.5f, false, Paint.Align.RIGHT);
             y -= 34;
         }
-        if (!Double.isNaN(s.courseRecord) && !(s.courseRecord == s.best))
+        if (!Double.isNaN(s.courseRecord) && !(s.courseRecord == s.best)) {
             fancy("REC " + time(s.courseRecord), W - 36, y, 22, 0xFFEBD7FF, VIOLET, 3f, false, Paint.Align.RIGHT);
+            y -= 30;
+        }
+        if (s.raceLaps == 0 && !s.arcade && s.stars < 3) {   // the next star to fly for
+            double target = s.stars >= 2 ? s.gold : s.silver;
+            String st = s.stars >= 2 ? "★★★" : "★★";
+            fancy(st + " " + time(target), W - 36, y, 20, 0xFFFFEC78, 0xFFFF9600, 3f, false, Paint.Align.RIGHT);
+        }
     }
 
     /** Race finished: total, every lap (best in green), and when the next countdown comes. */
+    /** Placement mode: what drops, how long to hold still (a ring filling round the centre), how many so far. */
+    private void placing(Game.Snapshot s) {
+        boolean obs = CourseDraft.isObstacle(s.placing);
+        String name = CourseEditorView.label(s.placing).toUpperCase(Locale.ROOT);
+        pill(W / 2f - 300, 22, W / 2f + 300, 104, 26, 0xE00C0E14);
+        fancy("PLACE MODE", W / 2f, 62, 30, Color.WHITE, obs ? RED : 0xFF78F5FF, 3.5f, true, Paint.Align.CENTER);
+        plain("HOVER STILL 2 s TO DROP: " + (obs ? "⚠ " : "") + name + "   ·   PLACED " + s.placed, W / 2f, 92, 17,
+                0xCCFFFFFF, Paint.Align.CENTER);
+        float cx = W / 2f, cy = H / 2f, r = 54;
+        line.setShader(null);
+        line.setColor(0x55FFFFFF);
+        line.setStrokeWidth(8);
+        c.drawCircle(cx, cy, r, line);
+        if (s.placeHold > 0) {
+            line.setColor(obs ? RED : GREEN);
+            c.drawArc(new RectF(cx - r, cy - r, cx + r, cy + r), -90, (float) (360 * s.placeHold), false, line);
+        }
+        line.setStrokeWidth(3);
+        line.setColor(0xCCFFFFFF);
+        c.drawLine(cx - 14, cy, cx + 14, cy, line);
+        c.drawLine(cx, cy - 14, cx, cy + 14, line);
+        if (s.pop != null)
+            fancy(s.pop, W / 2f, cy + r + 56, 34, 0xFFBEFFDC, GREEN, 4, true, Paint.Align.CENTER);
+    }
+
     /** Racing others: the place badge and the order, left of the view. */
     private void standings(Game.Snapshot s, Scene sc0) {
         if (s.phase == Game.Phase.RACING && sc0.place > 0) {

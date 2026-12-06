@@ -658,6 +658,28 @@ public class MainActivity extends Activity implements Bridge.Listener {
                 .show();
     }
 
+    /** Saves the gates and obstacles placed by hovering: into the pilot's own course, or a new ★ copy of a built-in one. */
+    void savePlaced(MrSession ms, Runnable after) {
+        Course c = ms.game.course();
+        if (c.gates().size() < 2) { tell("Place at least two gates first (the first is the start).", "게이트를 2개 이상 놓아 주세요(첫 게이트가 출발)."); return; }
+        CourseDraft d = CourseDraft.of(c, null);
+        String from = c.name;
+        if (!CourseLoader.isMine(from)) { d.title = c.title + T.s(" (my copy)", " (내 복사본)"); d.name = uniqueName(CourseDraft.slug(d.title)); }
+        else d.name = from;
+        try {
+            CourseLoader.save(this, d.name, d.toJson());
+            String map = prefs.getString("map_" + from, null);
+            if (map != null && !d.name.equals(from)) prefs.edit().putString("map_" + d.name, map).apply();
+            mrCourse = d.name;
+            prefs.edit().putString("mrCourse", d.name).apply();
+            tell("Course saved: " + d.title + " (" + c.gates().size() + " gates).", "코스 저장: " + d.title + " (게이트 " + c.gates().size() + "개).");
+            showMr();
+            if (after != null) after.run();
+        } catch (Exception e) {
+            tell("Could not save: " + e.getMessage(), "저장하지 못했어요.");
+        }
+    }
+
     /** A message the pilot should see now (a short toast) and in the log. */
     void tell(String en, String ko) {
         say(en);
@@ -814,6 +836,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
     }
 
     static String typeLabel(String type) {
+        int k = java.util.Arrays.asList(com.devilcg.goggles2bridge.mr.Obstacle.TYPES).indexOf(type);
+        if (k >= 0) return T.s(com.devilcg.goggles2bridge.mr.Obstacle.LABELS[k], com.devilcg.goggles2bridge.mr.Obstacle.LABELS_KO[k]);
         int i = java.util.Arrays.asList(CourseDraft.TYPES).indexOf(type);
         if (i < 0) return type;
         return T.s(CourseDraft.TYPE_LABELS[i], CourseDraft.TYPE_LABELS_KO[i]);
@@ -874,9 +898,12 @@ public class MainActivity extends Activity implements Bridge.Listener {
         palette.setPadding(dp(10), dp(8), dp(10), dp(4));
         ps.addView(palette);
         col.addView(ps);
-        final TextView[] chips = new TextView[CourseDraft.TYPES.length];
+        final String[] palTypes = new String[CourseDraft.TYPES.length + com.devilcg.goggles2bridge.mr.Obstacle.TYPES.length];
+        System.arraycopy(CourseDraft.TYPES, 0, palTypes, 0, CourseDraft.TYPES.length);
+        System.arraycopy(com.devilcg.goggles2bridge.mr.Obstacle.TYPES, 0, palTypes, CourseDraft.TYPES.length, com.devilcg.goggles2bridge.mr.Obstacle.TYPES.length);
+        final TextView[] chips = new TextView[palTypes.length];
         for (int i = 0; i < chips.length; i++) {
-            final String type = CourseDraft.TYPES[i];
+            final String type = palTypes[i];
             TextView c = label("●  " + typeLabel(type), 13, TEXT);
             android.text.SpannableString sp = new android.text.SpannableString(c.getText());
             sp.setSpan(new android.text.style.ForegroundColorSpan(com.devilcg.goggles2bridge.mr.CourseEditorView.colourOf(type)), 0, 1, 0);
@@ -884,8 +911,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
             c.setPadding(dp(12), dp(8), dp(12), dp(8));
             c.setOnClickListener(v -> {
                 ed.addType = type;
-                if (ed.selGate >= 0) { d.gates.get(ed.selGate).type = type; dirty[0] = true; }
-                else ed.adding = true;
+                boolean obs = CourseDraft.isObstacle(type);
+                if (!obs && ed.selGate >= 0) { d.gates.get(ed.selGate).type = type; dirty[0] = true; }
+                else if (obs && ed.selObstacle >= 0) { d.obstacles.get(ed.selObstacle).type = type; dirty[0] = true; }
+                else { ed.adding = true; ed.selGate = ed.selObstacle = ed.selMarker = -1; }
                 refresh[0].run();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -918,22 +947,23 @@ public class MainActivity extends Activity implements Bridge.Listener {
             refresh[0].run();
         });
         final TextView del = toolButton(r2, T.s("🗑 Delete", "🗑 삭제"), v -> {
-            if (ed.selGate >= 0 && d.gates.size() > 1) { d.gates.remove(ed.selGate); ed.selGate = -1; dirty[0] = true; }
+            if (ed.selObstacle >= 0) { d.obstacles.remove(ed.selObstacle); ed.selObstacle = -1; dirty[0] = true; }
+            else if (ed.selGate >= 0 && d.gates.size() > 1) { d.gates.remove(ed.selGate); ed.selGate = -1; dirty[0] = true; }
             else if (ed.selMarker >= 0 && d.markers.size() > 1) { d.markers.remove(ed.selMarker); ed.selMarker = -1; dirty[0] = true; }
             refresh[0].run();
         });
         refresh[0] = () -> {
             ed.invalidate();
-            String cur = ed.selGate >= 0 ? d.gates.get(ed.selGate).type : ed.addType;
+            String cur = ed.selGate >= 0 ? d.gates.get(ed.selGate).type : ed.selObstacle >= 0 ? d.obstacles.get(ed.selObstacle).type : ed.addType;
             for (int i = 0; i < chips.length; i++) {
-                boolean on = CourseDraft.TYPES[i].equals(cur);
+                boolean on = palTypes[i].equals(cur);
                 chips[i].setBackground(round(on ? 0xFF2A1C10 : CARD, 16));
                 chips[i].setTextColor(on ? ORANGE : TEXT);
             }
             add.setBackground(round(ed.adding ? ORANGE : CARD2, 12));
             add.setTextColor(ed.adding ? 0xFF1A0E04 : TEXT);
-            add.setText(ed.adding ? T.s("Tap the floor", "바닥을 탭") : T.s("＋ Gate", "＋ 게이트"));
-            boolean any = ed.selGate >= 0 || ed.selMarker >= 0;
+            add.setText(ed.adding ? T.s("Tap the floor", "바닥을 탭") : CourseDraft.isObstacle(ed.addType) ? T.s("＋ Obstacle", "＋ 장애물") : T.s("＋ Gate", "＋ 게이트"));
+            boolean any = ed.selGate >= 0 || ed.selMarker >= 0 || ed.selObstacle >= 0;
             del.setAlpha(any ? 1f : 0.4f);
             StringBuilder b = new StringBuilder();
             if (ed.selGate >= 0) {
@@ -941,12 +971,16 @@ public class MainActivity extends Activity implements Bridge.Listener {
                 b.append(ed.selGate == 0 ? T.s("Start / finish", "출발·결승") : T.f("Gate %d", "게이트 %d", ed.selGate)).append(" · ")
                         .append(typeLabel(g.type)).append(T.f("\nx %.2f  y %.2f m · facing %.0f° · height %.2f m",
                         "\nx %.2f  y %.2f m · 방향 %.0f° · 높이 %.2f m", g.x, g.y, g.yaw, g.height()));
+            } else if (ed.selObstacle >= 0) {
+                CourseDraft.O o = d.obstacles.get(ed.selObstacle);
+                b.append("⚠ ").append(typeLabel(o.type)).append(T.f("\nx %.2f  y %.2f m · turned %.0f° · height %.2f m · touching it costs 2 s",
+                        "\nx %.2f  y %.2f m · 회전 %.0f° · 높이 %.2f m · 닿으면 +2초", o.x, o.y, o.yaw, o.height()));
             } else if (ed.selMarker >= 0) {
                 CourseDraft.M m = d.markers.get(ed.selMarker);
                 b.append(T.f("Marker %d · %s · %.0f cm\nx %.2f  y %.2f m · turned %.0f°", "마커 %d · %s · %.0fcm\nx %.2f  y %.2f m · 회전 %.0f°",
                         m.id, m.wall ? T.s("wall", "벽") : T.s("floor", "바닥"), m.size * 100, m.x, m.y, m.yaw));
             } else {
-                b.append(T.f("%d gates · %d markers", "게이트 %d개 · 마커 %d개", d.gates.size(), d.markers.size()))
+                b.append(T.f("%d gates · %d markers · %d obstacles", "게이트 %d개 · 마커 %d개 · 장애물 %d개", d.gates.size(), d.markers.size(), d.obstacles.size()))
                         .append(T.s("\nTap to select, drag to move. Pick a gate type, then tap the floor: it goes after the selected gate.",
                                 "\n탭해서 선택, 끌어서 이동. 아래에서 게이트 종류를 고르고 바닥을 탭하면 선택한 게이트 다음에 놓여요."));
             }
@@ -993,12 +1027,19 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private static void turn(CourseDraft d, com.devilcg.goggles2bridge.mr.CourseEditorView ed, double deg, Runnable r) {
         if (ed.selGate >= 0) { CourseDraft.G g = d.gates.get(ed.selGate); g.yaw = norm180(g.yaw + deg); }
         else if (ed.selMarker >= 0) { CourseDraft.M m = d.markers.get(ed.selMarker); m.yaw = norm180(m.yaw + deg); }
+        else if (ed.selObstacle >= 0) { CourseDraft.O o = d.obstacles.get(ed.selObstacle); o.yaw = norm180(o.yaw + deg); }
         r.run();
     }
 
     private static double norm180(double a) { a = ((a % 360) + 540) % 360 - 180; return a == -180 ? 180 : a; }
 
     private static void lift(CourseDraft d, com.devilcg.goggles2bridge.mr.CourseEditorView ed, double dz, Runnable r) {
+        if (ed.selObstacle >= 0) {
+            CourseDraft.O o = d.obstacles.get(ed.selObstacle);
+            o.zc = Math.max(0.1, Math.min(2.0, Math.round((o.height() + dz) * 100) / 100.0));
+            r.run();
+            return;
+        }
         if (ed.selGate < 0) return;
         CourseDraft.G g = d.gates.get(ed.selGate);
         g.zc = Math.max(0.1, Math.min(2.5, Math.round((g.height() + dz) * 100) / 100.0));

@@ -62,6 +62,8 @@ public final class MrRenderer {
     private final FloatBuffer quad = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
     @SuppressWarnings("unchecked")
     private List<GateModel.Prim>[][] prims;      // [gate][state] cached pieces
+    private int courseVersion;
+    private final List<GateModel.Prim> obstaclePrims = new ArrayList<>();
     private final List<Piece> pieces = new ArrayList<>();
 
     // OSD
@@ -120,7 +122,8 @@ public final class MrRenderer {
         tTex = GLES20.glGetAttribLocation(texProg, "aTex");
         tSampler = GLES20.glGetUniformLocation(texProg, "sTex");
 
-        osd = new Osd(track, game.course().gates());
+        osd = new Osd(track, game.course().gates(), game.course().obstacles());
+        courseVersion = game.course().version;
         GLES20.glGenTextures(1, id, 0);
         osdTex = id[0];
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, osdTex);
@@ -153,6 +156,7 @@ public final class MrRenderer {
             if (!workerHandler.post(() -> track(t))) busy = false;
         }
         double t = now();
+        if (game.course().version != courseVersion) courseChanged();
         Game.Snapshot s = game.snapshot(t);
         session.sfx.update(game.sounds(), s.music);
         Lobby lobby = session.lobby();
@@ -320,6 +324,18 @@ public final class MrRenderer {
                 }
             }
         }
+        for (Obstacle o : game.course().obstacles()) {
+            obstaclePrims.clear();
+            ObstacleModel.build(o, s.obstacleT, obstaclePrims);
+            for (GateModel.Prim p : obstaclePrims) {
+                if (p.kind == GateModel.Prim.LINE) segment(pose, p, p.pts[0], p.pts[1]);
+                else {
+                    Tri tri = new Tri();
+                    double d = poly(tri, pose, p.pts, p.rgba);
+                    if (tri.n > 0) pieces.add(new Piece(p.kind == GateModel.Prim.SHADOW ? d + 50 : d, tri.v, tri.n));
+                }
+            }
+        }
         if (s.ghost != null) ghost(pose, s.ghost, GHOST, 1f);
         double[][] coins = game.coins();
         double spin = now() * 5;
@@ -334,6 +350,15 @@ public final class MrRenderer {
         }
         pieces.sort((a, b) -> Double.compare(b.depth, a.depth));
         for (Piece p : pieces) append(p.v, p.n);
+    }
+
+    /** Gates added while flying (or obstacles changed): the line, the cached pieces, the OSD map and the coins. */
+    private void courseChanged() {
+        courseVersion = game.course().version;
+        track = new Track(game.course());
+        prims = new List[game.course().gates().size()][3];
+        osd = new Osd(track, game.course().gates(), game.course().obstacles());
+        game.courseChanged();
     }
 
     static final float[] GHOST = {0.78f, 0.52f, 1f};

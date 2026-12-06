@@ -180,7 +180,7 @@ public class MrCoreTest {
         assertEquals(1, s.next);
         assertEquals(1, s.gatesDone);                                  // the start gate of the new lap
         assertEquals(s.best, s.last, 1e-9);
-        assertEquals("BEST LAP", s.toast);
+        assertEquals("★ FIRST STAR!", s.toast);                         // the first lap of a course earns its first star
         for (int i = 1; i < c.gates().size(); i++) fly(game, c, i, t);
         fly(game, c, 0, t);
         s = game.snapshot(t[0]);
@@ -416,7 +416,7 @@ public class MrCoreTest {
         snd.removeIf(x -> x == Game.Sound.PERFECT || x == Game.Sound.COIN);
         assertEquals(Game.Sound.GO, snd.get(0));
         assertEquals(Game.Sound.GATE, snd.get(1));
-        assertEquals(Game.Sound.BEST, snd.get(snd.size() - 1));
+        assertEquals(Game.Sound.STAR, snd.get(snd.size() - 1));          // the first lap: its first star
         assertTrue(game.sounds().isEmpty());
 
         // a race on the same records: 3-2-1 beeps, GO, final lap music, finish on the board
@@ -745,6 +745,131 @@ public class MrCoreTest {
         assertEquals("R8", Vtx.name(r[1]));
         assertEquals(6, Vtx.set(6).length);
         assertEquals(8, Vtx.set(12).length);
+    }
+
+    @Test public void obstaclesTouchAndCostTime() {
+        Obstacle bar = new Obstacle(new Obstacle.Spec("bar", 0, 0, 0, Double.NaN, Double.NaN, Double.NaN));   // 0.9 m at 0.45 m, 70°/s
+        assertTrue(bar.touches(new double[]{0.4, 0, 0.45}, 0));           // on the arm at t = 0 (along x)
+        assertFalse(bar.touches(new double[]{0.4, 0, 0.75}, 0));          // above it
+        assertFalse(bar.touches(new double[]{0.4, 0, 0.45}, 90 / 70.0));  // the arm has turned to y
+        assertTrue(bar.touches(new double[]{0, 0.4, 0.45}, 90 / 70.0));
+        Obstacle wall = new Obstacle(new Obstacle.Spec("wall", 0, 0, 0, Double.NaN, Double.NaN, Double.NaN));
+        double zb0 = wall.wallBottom(0), zb1 = wall.wallBottom(wall.speed / 4);  // a quarter period later: at the top
+        assertTrue(zb1 > zb0 + 0.2);
+        assertTrue(wall.touches(new double[]{0, 0, zb0 + 0.1}, 0));
+        assertFalse(wall.touches(new double[]{0, 0, zb0 + 0.1}, wall.speed / 4));   // it has moved up out of the way
+        Obstacle laser = new Obstacle(new Obstacle.Spec("laser", 0, 0, 0, Double.NaN, Double.NaN, Double.NaN));
+        assertEquals(2, laser.laser(0.1));
+        assertEquals(0, laser.laser(laser.speed * 0.7));
+        assertEquals(1, laser.laser(laser.speed * 0.95));
+        assertFalse(laser.touches(new double[]{0, -0.2, 0.5}, 0.1));
+        assertTrue(laser.touches(new double[]{0, 0.2, 0.5}, 0.2));       // crossed while on
+        assertFalse(laser.touches(new double[]{0, -0.2, 0.5}, laser.speed * 0.7));   // back through while off: free
+
+        // in a game: a hit adds 2 s to the lap, ends the combo, says HIT
+        Course c = room();
+        c.setObstacles(java.util.Arrays.asList(new Obstacle.Spec("wall", 0.75, 1.4, 0, 0.45, 2.0, 1000)));   // slow, wide
+        Game g = new Game(c, 0);
+        double[] t = {0};
+        fly(g, c, 0, t);
+        double lapBefore = g.snapshot(t[0]).lapTime;
+        Obstacle w = c.obstacles().get(0);
+        double zb = w.wallBottom(t[0] + 0.1);
+        t[0] += 0.1;
+        g.update(lookingForward(new double[]{0.75, 1.35, zb + 0.15}), new int[]{0}, t[0]);
+        t[0] += 0.05;
+        g.update(lookingForward(new double[]{0.75, 1.4, zb + 0.15}), new int[]{0}, t[0]);
+        Game.Snapshot s = g.snapshot(t[0]);
+        assertEquals(1, s.hits);
+        assertEquals(lapBefore + 0.15 + Game.HIT_PENALTY_S, s.lapTime, 1e-6);
+        assertEquals(0, s.combo);
+        assertTrue(s.hitAge < 0.1);
+        assertTrue(g.sounds().contains(Game.Sound.HIT));
+        t[0] += 0.2;                                                 // still inside: no second hit within 1 s
+        g.update(lookingForward(new double[]{0.75, 1.41, zb + 0.15}), new int[]{0}, t[0]);
+        assertEquals(1, g.snapshot(t[0]).hits);
+    }
+
+    @Test public void hoverStillToPlaceGatesAndObstacles() {
+        Course c = room();
+        c.clearGates();
+        Game g = new Game(c, 0);
+        g.placing("cube");
+        double[] t = {0};
+        int v0 = c.version;
+        for (int i = 0; i < 25; i++) {                               // 2.5 s hovering at (1, 1, 0.6), facing +y
+            t[0] += 0.1;
+            g.update(lookingForward(new double[]{1 + (i % 2) * 0.02, 1, 0.6}), new int[]{0}, t[0]);
+        }
+        assertEquals(1, c.gates().size());
+        assertTrue(c.version > v0);
+        Gate g0 = c.gates().get(0);
+        assertEquals("cube", g0.type);
+        assertEquals(1.0, g0.base[0], 0.03);
+        assertEquals(0.6, g0.zc, 0.01);                              // at the drone's height
+        assertArrayEquals(new double[]{0, 1, 0}, g0.normal());       // facing where the drone faces
+        assertTrue(g.sounds().contains(Game.Sound.STAR));
+        for (int i = 0; i < 25; i++) {                               // staying put: nothing more (60 cm apart first)
+            t[0] += 0.1;
+            g.update(lookingForward(new double[]{1, 1, 0.6}), new int[]{0}, t[0]);
+        }
+        assertEquals(1, c.gates().size());
+        // a moving drone drops nothing; a new hover 1 m on drops a laser obstacle
+        g.placing("laser");
+        for (int i = 0; i < 10; i++) { t[0] += 0.1; g.update(lookingForward(new double[]{1 + i * 0.1, 1.5, 0.5}), new int[]{0}, t[0]); }
+        assertEquals(0, c.obstacles().size());
+        for (int i = 0; i < 25; i++) { t[0] += 0.1; g.update(lookingForward(new double[]{2, 2, 0.5}), new int[]{0}, t[0]); }
+        assertEquals(1, c.obstacles().size());
+        assertEquals("laser", c.obstacles().get(0).type);
+        Game.Snapshot s = g.snapshot(t[0]);
+        assertEquals(2, s.placed);
+        assertEquals("laser", s.placing);
+        assertTrue(g.undoPlaced());
+        assertEquals(0, c.obstacles().size());
+        assertTrue(g.undoPlaced());
+        assertEquals(0, c.gates().size());
+        assertFalse(g.undoPlaced());
+        // a double: the camera height is the top square
+        g.placing("double");
+        for (int i = 0; i < 25; i++) { t[0] += 0.1; g.update(lookingForward(new double[]{3, 3, 0.9}), new int[]{0}, t[0]); }
+        assertEquals(0.9, c.gates().get(0).centre()[2], 0.02);
+        g.placing(null);
+    }
+
+    @Test public void starsAndCampaignUnlocks() {
+        Course c = room();
+        double[] g = Stars.goals(c);
+        assertTrue(g[0] >= 1 && g[1] >= g[0] + 0.5);
+        assertEquals(0, Stars.count(c, Double.NaN));
+        assertEquals(3, Stars.count(c, g[0]));
+        assertEquals(2, Stars.count(c, g[1]));
+        assertEquals(1, Stars.count(c, g[1] + 5));
+        c.gold = 4; c.silver = 6;                                        // from the course file
+        assertEquals(2, Stars.count(c, 5));
+        int before = new Track(c).pts.length;
+        c.setObstacles(java.util.Arrays.asList(new Obstacle.Spec("bar", 0, 0, 0, Double.NaN, Double.NaN, Double.NaN)));
+        assertEquals(before, new Track(c).pts.length);
+        assertEquals(10, Stars.CAMPAIGN.length);
+        assertEquals(4, Stars.level("room_gauntlet"));
+        int[] st = new int[10];
+        assertTrue(Stars.open(0, st));
+        assertFalse(Stars.open(1, st));
+        st[0] = 1;
+        assertTrue(Stars.open(1, st));
+        assertFalse(Stars.open(2, st));
+        assertEquals("★★☆", Stars.text(2));
+        // a first lap gives a star: FIRST STAR in the goggles
+        Course r = room();
+        Records rec = new Records();
+        Game game = new Game(r, 0, 0, rec);
+        double[] t = {0};
+        fly(game, r, 0, t);
+        for (int i = 1; i < r.gates().size(); i++) fly(game, r, i, t);
+        fly(game, r, 0, t);
+        Game.Snapshot s = game.snapshot(t[0]);
+        assertTrue(s.stars >= 1);
+        assertTrue(s.toast.startsWith("★"));
+        assertTrue(game.sounds().contains(Game.Sound.STAR));
     }
 
     private static int count(boolean[] b) {

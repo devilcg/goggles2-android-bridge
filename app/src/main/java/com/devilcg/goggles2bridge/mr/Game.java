@@ -57,6 +57,14 @@ public final class Game {
         public final double timeLeft;             // arcade: seconds left (NaN before the start)
         public final int arcadeBest, arcadeRank;
         public final List<Burst> bursts;
+        public final double hitAge;               // seconds since an obstacle was touched (large: none lately)
+        public final int hits;                    // obstacles touched in this run
+        public final double obstacleT;            // the game clock, for drawing the moving obstacles
+        public final String placing;              // placement mode: the gate / obstacle type to drop, else null
+        public final double placeHold;            // 0..1 while hovering still, 1 = dropped
+        public final int placed;                  // dropped in this placement session
+        public final double gold, silver;         // star times of the course (s)
+        public final int stars;                   // stars earned on this course (best lap ever)
 
         Snapshot(Game g, double now, boolean[] passed, int done) {
             this.pose = g.status == Status.LOST ? null : g.predicted(now);
@@ -105,6 +113,16 @@ public final class Game {
             List<Burst> bl = new ArrayList<>();
             for (Burst b : g.bursts) if (now - b.t < 0.7) bl.add(b);
             this.bursts = bl;
+            this.hitAge = now - g.hitT;
+            this.hits = g.hits;
+            this.obstacleT = now;
+            this.placing = g.placing;
+            this.placeHold = g.placing == null || g.hoverSince < 0 ? 0 : Math.min(1, (now - g.hoverSince) / PLACE_HOLD_S);
+            this.placed = g.placed;
+            double[] goals = g.goals();
+            this.gold = goals[0];
+            this.silver = goals[1];
+            this.stars = Stars.count(g.course, g.records.bestLap());
         }
 
         /** HUD lines for a plain text display (tests, logs). */
@@ -123,7 +141,7 @@ public final class Game {
     public enum Music { OFF, ON, FAST }
 
     /** Sounds the game asks for, in order (drained by the player). */
-    public enum Sound { COUNT, GO, GATE, LAP, BEST, RECORD, FINAL, FINISH, FALSE_START, COIN, PERFECT, TICK, TIMEUP }
+    public enum Sound { COUNT, GO, GATE, LAP, BEST, RECORD, FINAL, FINISH, FALSE_START, COIN, PERFECT, TICK, TIMEUP, HIT, STAR }
 
     /** A gate passed this moment: a neon ring bursts out of it (gold when perfect). */
     public static final class Burst {
@@ -136,7 +154,7 @@ public final class Game {
     }
 
     static final double COMBO_S = 4.5, ARCADE_START_S = 20, ARCADE_GATE_S = 3, ARCADE_PERFECT_S = 4, ARCADE_MAX_S = 30;
-    static final double PERFECT = 0.35, COIN_R = 0.2;
+    static final double PERFECT = 0.35, COIN_R = 0.2, HIT_PENALTY_S = 2, HIT_COOLDOWN_S = 1;
 
     /** Race progress for the standings: gates passed since GO (start included), at what race time, and whether the
      *  drone holds at the start ready for a shared countdown. */
@@ -150,12 +168,21 @@ public final class Game {
     private final Course course;
     private final Records records;
     private final boolean arcade;
-    private final double[][] coins;
+    private double[][] coins;
     private boolean[] coinTaken;
     private double[] lastCam;
     private int score, combo, coinsTotal, coinsLap, arcadeRank, lastTick;
     private double lastGateT = -1e9, popT = -1e9, deadline;
     private String pop;
+    private double hitT = -1e9;
+    // placement mode: hover still to drop a gate / obstacle where the drone is
+    static final double PLACE_HOLD_S = 2.0, PLACE_STILL_M = 0.12, PLACE_GAP_M = 0.6;
+    private volatile String placing;
+    private double hoverSince = -1;
+    private double[] holdAt, lastPlaced;
+    private int placed;
+    private final List<String> placedKinds = new ArrayList<>();      // "g" or "o", for undo
+    private int hits;
     private final List<Burst> bursts = new ArrayList<>();
     private volatile boolean holdStart;          // racing others: wait for the shared GO
     private int progress;
@@ -218,6 +245,7 @@ public final class Game {
             status = Status.TRACKING;
             tick(now);
             fly(pose.position(), now);
+            if (placing != null) hover(pose, now);
         } else if (pose != null && now - poseT < POSE_HOLD_S) {
             status = Status.HOLDING;
             tick(now);
@@ -317,6 +345,7 @@ public final class Game {
             record(cam, now - lapStart);
             collectCoins(cam, now);
         }
+        touchObstacles(cam, now);
         lastCam = cam.clone();
         int target = nextGate();
         if (!hit[target]) return;
@@ -346,6 +375,8 @@ public final class Game {
             newTrail(cam);
             lapRank = records.addLap(last, System.currentTimeMillis());
             boolean courseRecord = lapRank == 1 && !Double.isNaN(courseBest);
+            int starsBefore = Stars.count(course, courseBest), starsNow = Stars.count(course, records.bestLap());
+            String starToast = starsNow > starsBefore ? (starsNow == 3 ? "★★★ GOLD!" : starsNow == 2 ? "★★ SILVER!" : "★ FIRST STAR!") : null;
             course.restart();
             g = course.gates;
             g.get(0).passed = true;
@@ -365,15 +396,15 @@ public final class Game {
                 }
                 lap++;
                 lapStart = now;
-                say(lap == raceLaps ? "FINAL LAP" : courseRecord ? "COURSE RECORD" : pb ? "BEST LAP" : "LAP",
+                say(lap == raceLaps ? "FINAL LAP" : starToast != null ? starToast : courseRecord ? "COURSE RECORD" : pb ? "BEST LAP" : "LAP",
                         pb || lap == raceLaps, now);
-                sound(lap == raceLaps ? Sound.FINAL : courseRecord ? Sound.RECORD : pb ? Sound.BEST : Sound.LAP);
+                sound(lap == raceLaps ? Sound.FINAL : starToast != null ? Sound.STAR : courseRecord ? Sound.RECORD : pb ? Sound.BEST : Sound.LAP);
                 return;
             }
             lap++;
             lapStart = now;
-            say(courseRecord ? "COURSE RECORD" : pb ? "BEST LAP" : "LAP", pb, now);
-            sound(courseRecord ? Sound.RECORD : pb ? Sound.BEST : Sound.LAP);
+            say(starToast != null ? starToast : courseRecord ? "COURSE RECORD" : pb ? "BEST LAP" : "LAP", pb, now);
+            sound(starToast != null ? Sound.STAR : courseRecord ? Sound.RECORD : pb ? Sound.BEST : Sound.LAP);
         }
     }
 
@@ -417,11 +448,31 @@ public final class Game {
 
     public double[][] coins() { return coins; }
 
+    private double[] goals;
+    private int goalsVersion = -1;
+
+    /** The course's star times, worked out again when the course changes. */
+    double[] goals() {
+        if (goals == null || goalsVersion != course.version) { goals = Stars.goals(course); goalsVersion = course.version; }
+        return goals;
+    }
+
+    /** Gates were added while flying: new coins along the new line, the lap starts over. */
+    public synchronized void courseChanged() {
+        coins = placeCoins(course);
+        coinTaken = new boolean[coins.length];
+        coinsLap = 0;
+        started = false;
+        lap = 0;
+        trailN = 0;
+    }
+
     /** A new practice lap run, race or arcade run starts at the start gate. */
     private void startRun(double now) {
         coinTaken = new boolean[coins.length];
         coinsLap = 0;
         combo = 0;
+        hits = 0;
         if (arcade || phase == Phase.RACING) { score = 0; coinsTotal = 0; }
         if (arcade) { deadline = now + ARCADE_START_S; lastTick = 0; arcadeRank = 0; }
     }
@@ -439,6 +490,83 @@ public final class Game {
             coinsTotal++;
             score += 10;
             sound(Sound.COIN);
+        }
+    }
+
+    // ---------------------------------------------------------------- placement mode
+
+    /** Starts (type) or ends (null) placement mode: hover still for 2 s to drop one where the drone is. */
+    public synchronized void placing(String type) {
+        placing = type;
+        hoverSince = -1;
+        if (type == null) { lastPlaced = null; }
+    }
+
+    public String placingType() { return placing; }
+
+    private void hover(Pose p, double now) {
+        double[] c = p.position();
+        if (holdAt == null || V.norm(V.sub(c, holdAt)) > PLACE_STILL_M) {   // moving: start over from here
+            holdAt = c;
+            hoverSince = lastPlaced != null && V.norm(V.sub(c, lastPlaced)) < PLACE_GAP_M ? -1 : now;
+            return;
+        }
+        if (hoverSince < 0 || now - hoverSince < PLACE_HOLD_S) return;
+        double[] fwd = V.mtv(p.R, new double[]{0, 0, 1});
+        double yaw = CourseDraft.round(Math.toDegrees(Math.atan2(-fwd[0], fwd[1])), 15);
+        String type = placing;
+        if (CourseDraft.isObstacle(type)) {
+            course.addObstacle(new Obstacle.Spec(type, round(c[0]), round(c[1]), yaw, Math.max(0.15, round(c[2])), Double.NaN, Double.NaN));
+            placedKinds.add("o");
+        } else {
+            double zc = c[2];
+            if ("double".equals(type)) {                        // the camera goes through the top square
+                Gate d = new Gate(new Course.GateSpec(type, 0, 0, 0), 1);
+                zc -= d.zcTop - d.zc;
+            }
+            Gate def = new Gate(new Course.GateSpec(type, 0, 0, 0), 1);
+            zc = Math.max(def.size / 2 + 0.05, zc);
+            course.addGate(new Course.GateSpec(type, round(c[0]), round(c[1]), yaw, "flag".equals(type) ? Double.NaN : round(zc),
+                    Double.NaN, 0, 0.5, 0.5, null));
+            placedKinds.add("g");
+        }
+        placed++;
+        lastPlaced = c;
+        hoverSince = -1;
+        sound(Sound.STAR);
+        pop = (CourseDraft.isObstacle(type) ? "OBSTACLE " : "GATE ") + placed + " PLACED";
+        popT = now;
+    }
+
+    private static double round(double v) { return Math.round(v * 100) / 100.0; }
+
+    /** Takes back the last one dropped in this placement session. */
+    public synchronized boolean undoPlaced() {
+        if (placedKinds.isEmpty()) return false;
+        String k = placedKinds.remove(placedKinds.size() - 1);
+        boolean ok = "o".equals(k) ? course.removeLastObstacle() : course.removeLastGate();
+        if (ok) placed--;
+        lastPlaced = null;
+        return ok;
+    }
+
+    /** An obstacle touched: 2 s on the clock (lap, race; off the arcade time), the combo gone, a few points off. */
+    private void touchObstacles(double[] cam, double now) {
+        for (Obstacle o : course.obstacles()) {
+            boolean t = o.touches(cam, now);                    // every call: the laser follows the crossing side
+            if (!t || now - o.lastHit < HIT_COOLDOWN_S) continue;
+            o.lastHit = now;
+            hitT = now;
+            sound(Sound.HIT);
+            combo = 0;
+            if (!started) continue;                              // free flying before the start: only the bump
+            hits++;
+            score = Math.max(0, score - 50);
+            lapStart -= HIT_PENALTY_S;
+            if (phase == Phase.RACING) goTime -= HIT_PENALTY_S;
+            if (arcade) deadline -= HIT_PENALTY_S;
+            pop = "HIT +2s";
+            popT = now;
         }
     }
 

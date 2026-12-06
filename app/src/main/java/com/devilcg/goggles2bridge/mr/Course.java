@@ -55,6 +55,12 @@ public final class Course {
     private volatile int measured;
     final List<Marker> markerList;
     final List<GateSpec> gateSpecs;
+    final List<Obstacle.Spec> obstacleSpecs = new ArrayList<>();
+    private List<Obstacle> obstacles = new ArrayList<>();
+    /** Gold and silver lap times for the stars (s), NaN = from the track length. */
+    public double gold = Double.NaN, silver = Double.NaN;
+    /** Changes when gates are added while flying (hover-to-place): views rebuild. */
+    public volatile int version;
     final List<double[]> line;          // racing line waypoints (x, y, z), may be empty
     List<Gate> gates;
 
@@ -70,7 +76,7 @@ public final class Course {
         this.note = note == null ? "" : note;
         this.scale = scale;
         this.markerList = Collections.unmodifiableList(new ArrayList<>(markers));
-        this.gateSpecs = Collections.unmodifiableList(new ArrayList<>(gates));
+        this.gateSpecs = java.util.Collections.synchronizedList(new ArrayList<>(gates));
         List<double[]> l = new ArrayList<>();
         if (line != null) for (double[] p : line) l.add(V.mul(p, scale));
         this.line = Collections.unmodifiableList(l);
@@ -81,6 +87,61 @@ public final class Course {
 
     public List<Marker> markerList() { return markerList; }
     public List<Gate> gates() { return gates; }
+
+    public List<Obstacle> obstacles() { return obstacles; }
+
+    public List<Obstacle.Spec> obstacleSpecs() { return new ArrayList<>(obstacleSpecs); }
+
+    public List<GateSpec> gateSpecs() { synchronized (gateSpecs) { return new ArrayList<>(gateSpecs); } }
+
+    /** The course's obstacles (from the file or the editor). */
+    public void setObstacles(List<Obstacle.Spec> specs) {
+        obstacleSpecs.clear();
+        obstacleSpecs.addAll(specs);
+        List<Obstacle> o = new ArrayList<>();
+        for (Obstacle.Spec s : specs) o.add(new Obstacle(s));
+        obstacles = o;
+        version++;
+    }
+
+    /** A gate added while flying (it goes last, before the finish). The lap starts over. */
+    public void addGate(GateSpec s) {
+        gateSpecs.add(s);
+        restart();
+        version++;
+    }
+
+    /** Every gate gone (a course laid out from scratch by hovering): the next one placed is the start. */
+    public void clearGates() {
+        gateSpecs.clear();
+        restart();
+        version++;
+    }
+
+    public void addObstacle(Obstacle.Spec s) {
+        List<Obstacle.Spec> l = new ArrayList<>(obstacleSpecs);
+        l.add(s);
+        setObstacles(l);
+    }
+
+    public boolean removeLastObstacle() {
+        if (obstacleSpecs.isEmpty()) return false;
+        List<Obstacle.Spec> l = new ArrayList<>(obstacleSpecs);
+        l.remove(l.size() - 1);
+        setObstacles(l);
+        return true;
+    }
+
+    /** Takes back the last gate added (never the start). */
+    public boolean removeLastGate() {
+        synchronized (gateSpecs) {
+            if (gateSpecs.isEmpty()) return false;
+            gateSpecs.remove(gateSpecs.size() - 1);
+        }
+        restart();
+        version++;
+        return true;
+    }
     /** Racing line waypoints from the course file (scaled), or empty. */
     public List<double[]> line() { return line; }
     public double[][] markerCorners(int id) { return markers.get(id); }
@@ -107,7 +168,7 @@ public final class Course {
     /** All gates back to not passed. */
     public void restart() {
         List<Gate> g = new ArrayList<>();
-        for (GateSpec s : gateSpecs) g.add(new Gate(s, scale));
+        synchronized (gateSpecs) { for (GateSpec s : gateSpecs) g.add(new Gate(s, scale)); }
         gates = g;
     }
 

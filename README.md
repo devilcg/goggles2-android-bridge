@@ -24,7 +24,8 @@ Features of the **bridge app itself**, with or without the MR gates: the main sc
 - **⏱ Latency**: the phone's part (picture in → goggles USB) shown live while sending; a full-screen clock and a photo
   guide measure the whole glass-to-glass delay.
 
-MR gates features, separately: **[MR gates](#mr-gates-bangguseok-drone-ar-app-version)**: virtual race gates on printed markers — course
+MR gates features, separately: **[MR gates](#mr-gates-bangguseok-drone-ar-app-version)**: virtual race gates on printed markers — **obstacles
+(spinning bar, sliding wall, laser)**, **gates placed by hovering**, **a room campaign (3 stars, 10 levels)**, course
 editor, marker map measuring, marker printing, coins / PERFECT / combos, time attack, ghost, chiptune sound,
 leaderboards, Wi-Fi races, course sharing, drone attitude over ELRS, English / Korean screens.
 
@@ -197,6 +198,16 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
   A race starts on every phone at the same moment once everyone holds at the start, and the result shows everyone's
   place and time. MR card (while sending) → **Race together on Wi-Fi**, **Pilot name**. Pilots can fly the same course
   in different rooms too (same network).
+- **🚧 Obstacles**: things to fly **around**, not through — a **spinning bar**, a **wall sliding up and down**, a **laser
+  curtain** switching on and off (its emitters blink first). Touching one: a thud, red edges, **+2 s**, the combo gone.
+  Placed from the course editor's palette.
+- **📍 Place gates by hovering**: while sending, MR screen → **Place gates by hovering** → pick a type, Start → fly, and
+  **hover still for 2 s**: a gate (or obstacle) drops right there, facing where the drone faces, at its height. Hands
+  stay on the sticks and gates only go where you can really fly. Undo, start from scratch, save (built-in courses as a
+  ★ copy).
+- **🏆 Room campaign (3 stars)**: ten levels on the same four 20 cm markers (two with obstacles). One star for a lap,
+  two and three for the target times; a level opens with a star on the one before. The goggles show the next star's
+  time; a new star says ★★★ GOLD!
 - **Course sharing (Wi-Fi)**: send your ★ courses to phones nearby. Receiving phone: MR card → course list →
   **📥 Receive courses**; sending phone: **📡 Send a course** → pick one (sent round for 30 s). A received course keeps
   its name, so Wi-Fi races match it straight away; if the name exists, replace it or keep a copy.
