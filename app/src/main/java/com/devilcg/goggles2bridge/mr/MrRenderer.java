@@ -194,12 +194,51 @@ public final class MrRenderer {
                 return;
             }
             if (calibrator != null) { calibrator.release(); calibrator = null; }   // cancelled
+            if (session.mapping()) {
+                measure(gray, t);
+                game.update(null, null, t);
+                return;
+            }
+            mapper = null;
             MarkerTracker.Result r = tracker.update(gray);
             game.update(r.pose, r.seen, t);
         } catch (RuntimeException e) {
             game.update(null, null, t);
         } finally {
             busy = false;
+        }
+    }
+
+    // marker map measuring (tracker thread writes, OSD reads)
+    private MarkerMap mapper;
+    private double completeSince = -1;
+    private volatile float[] mapCorners = new float[0];
+    private volatile int mapJoined, mapTotal, mapExtra;
+    private volatile String mapMissing = "";
+
+    /** One picture of a marker map measurement; done once every course marker has been joined for 3 s (or asked). */
+    private void measure(Mat g, double t) {
+        if (mapper == null) { mapper = new MarkerMap(game.course()); completeSince = -1; }
+        MarkerTracker.Seen s = tracker.observe(g, mapper::size);
+        mapper.add(s.ids, s.R, s.t);
+        mapCorners = s.corners;
+        java.util.TreeSet<Integer> joined = mapper.connected();
+        int inCourse = 0;
+        for (int id : joined) if (mapper.inCourse(id)) inCourse++;
+        mapJoined = inCourse;
+        mapExtra = joined.size() - inCourse;
+        mapTotal = game.course().markerList().size();
+        StringBuilder m = new StringBuilder();
+        for (int id : mapper.missing()) m.append(m.length() == 0 ? "" : ", ").append(id);
+        mapMissing = m.toString();
+        boolean done = mapper.complete();
+        if (done && completeSince < 0) completeSince = t;
+        if (!done) completeSince = -1;
+        if ((done && t - completeSince >= 3) || session.finishRequested()) {
+            MarkerMap.Result r = mapper.solve();
+            mapper = null;
+            if (r != null) game.course().useMeasured(r.corners);
+            session.mappingDone(r);
         }
     }
 
@@ -424,7 +463,12 @@ public final class MrRenderer {
         scene.ghostLabel = null;
         LensCalibrator lc = calibrator;
         scene.calibViews = session.calibrating() ? (lc != null ? lc.views() : 0) : -1;
-        float[] pts = lc != null ? lc.seen : new float[0];
+        scene.mapping = session.mapping();
+        scene.mapJoined = mapJoined;
+        scene.mapTotal = mapTotal;
+        scene.mapExtra = mapExtra;
+        scene.mapMissing = mapMissing;
+        float[] pts = scene.mapping ? mapCorners : lc != null ? lc.seen : new float[0];
         float[] o = new float[pts.length];
         for (int i = 0; i + 1 < pts.length; i += 2) {
             float[] q = toOsd(new double[]{pts[i], pts[i + 1]});

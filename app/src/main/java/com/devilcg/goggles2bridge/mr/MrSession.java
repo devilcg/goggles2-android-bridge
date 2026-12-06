@@ -10,6 +10,9 @@ public final class MrSession {
     /** Field of view used without a calibration: a phone camera, and a wide analog FPV camera. */
     public static final double PHONE_HFOV = 70, FPV_HFOV = 110;
 
+    /** Told when a marker map measurement ends (tracker thread): the result, or null when it was cancelled / failed. */
+    public interface MapListener { void done(MarkerMap.Result r); }
+
     /** Told when a lens calibration ends (on the tracker thread): calib.json text, or null when it failed. */
     public interface CalibrationListener { void done(String calibJson); }
 
@@ -23,6 +26,8 @@ public final class MrSession {
     private volatile String calib;
     private volatile boolean calibrating;
     private volatile CalibrationListener listener;
+    private volatile boolean mapping, finishMap;
+    private volatile MapListener mapListener;
     private static Boolean openCv;
 
     /** {@code lensDeg} <= 0: automatic (phone camera 70°, receiver 110°). {@code raceLaps}: 0 practice, else a race.
@@ -89,10 +94,35 @@ public final class MrSession {
 
     public boolean calibrating() { return calibrating; }
 
+    // ---------------------------------------------------------------- marker map
+
+    public boolean mapping() { return mapping; }
+
+    public void setMapListener(MapListener l) { mapListener = l; }
+
+    /** Starts measuring where the markers are: walk the room with two or more markers in view at a time. */
+    public void startMapping() { calibrating = false; finishMap = false; mapping = true; }
+
+    public void cancelMapping() { mapping = false; }
+
+    /** Use what is measured so far (the course markers joined yet). */
+    public void finishMapping() { finishMap = true; }
+
+    boolean finishRequested() { return finishMap; }
+
+    /** From the renderer when the measurement ends. */
+    void mappingDone(MarkerMap.Result r) {
+        mapping = false;
+        finishMap = false;
+        game.notice(r != null ? "MARKER MAP SAVED" : "MARKER MAP FAILED", r != null, now());
+        MapListener l = mapListener;
+        if (l != null) l.done(r);
+    }
+
     public void setCalibrationListener(CalibrationListener l) { listener = l; }
 
     /** Starts a lens calibration: the tracker looks for the ChArUco board instead of the course markers. */
-    public void startCalibration() { calibrating = true; }
+    public void startCalibration() { mapping = false; calibrating = true; }
 
     public void cancelCalibration() { calibrating = false; }
 
