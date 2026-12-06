@@ -171,6 +171,9 @@ and gate pills bottom left, minimap top right (course, next leg, your drone), ma
   A race starts on every phone at the same moment once everyone holds at the start, and the result shows everyone's
   place and time. MR card (while sending) → **Race together on Wi-Fi**, **Pilot name**. Pilots can fly the same course
   in different rooms too (same network).
+- **Course sharing (Wi-Fi)**: send your ★ courses to phones nearby. Receiving phone: MR card → course list →
+  **📥 Receive courses**; sending phone: **📡 Send a course** → pick one (sent round for 30 s). A received course keeps
+  its name, so Wi-Fi races match it straight away; if the name exists, replace it or keep a copy.
 - **Course editor**: make courses on the phone. MR card → course list → **＋ New course** or **✎ Edit**. On a top view of
   the room (1 m grid), tap to place any of the seven gates (pole ring, checker ring, cube, double, flag, LED hexagon,
   LED square), drag to move, turn in 15° steps, raise or lower, reorder. The racing line is drawn as you go; **Face
