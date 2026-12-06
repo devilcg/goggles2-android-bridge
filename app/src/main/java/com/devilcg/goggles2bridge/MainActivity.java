@@ -579,7 +579,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
                         "Sound effects: " + (ms.sfx.effectsOn ? "on (tap to turn off)" : "off (tap to turn on)"),
                         "Leaderboard of this course",
                         ms.mapping() ? "Finish the marker map now" : "Measure the marker map (walk the room)",
-                        ms.mapping() ? "Cancel the marker map" : "Forget the measured marker map"};
+                        ms.mapping() ? "Cancel the marker map" : "Forget the measured marker map",
+                        "Race together on Wi-Fi: " + (ms.lobby() != null ? "on (tap to leave)" : "off (tap to join)"),
+                        "Pilot name: " + pilotName()};
                 new AlertDialog.Builder(this)
                         .setTitle("MR gates")
                         .setItems(items, (d, which) -> {
@@ -612,6 +614,11 @@ public class MainActivity extends Activity implements Bridge.Listener {
                                             + "view at a time, until every course marker is joined. Extra markers (any other id "
                                             + "of the 4x4_50 set, same size) join the map too.");
                                 }
+                            } else if (which == 8) {
+                                if (ms.lobby() != null) { leaveMulti(ms); say("Left the Wi-Fi race."); }
+                                else joinMulti(ms);
+                            } else if (which == 9) {
+                                askPilotName(ms);
                             } else if (which == 7) {
                                 if (ms.mapping()) {
                                     ms.cancelMapping();
@@ -893,6 +900,81 @@ public class MainActivity extends Activity implements Bridge.Listener {
         else say("Could not open the radio's USB serial port (" + l.name() + ").");
     }
 
+    // ---------------------------------------------------------------- racing together (Wi-Fi)
+
+    private android.net.wifi.WifiManager.MulticastLock multicast;
+
+    private String pilotName() {
+        String n = prefs.getString("pilotName", null);
+        if (n == null) {
+            n = "Pilot " + (10 + new java.util.Random().nextInt(90));
+            prefs.edit().putString("pilotName", n).apply();
+        }
+        return n;
+    }
+
+    private int pilotId() {
+        int id = prefs.getInt("pilotId", 0);
+        if (id == 0) {
+            id = 1 + new java.util.Random().nextInt(Integer.MAX_VALUE - 1);
+            prefs.edit().putInt("pilotId", id).apply();
+        }
+        return id;
+    }
+
+    /** Joins the other pilots on this Wi-Fi (same course and mode): their drones in view, standings, a shared start. */
+    private void joinMulti(MrSession ms) {
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            if (wm != null && multicast == null) {
+                multicast = wm.createMulticastLock("mr-race");
+                multicast.setReferenceCounted(false);
+                multicast.acquire();
+            }
+        } catch (RuntimeException ignored) {
+            // broadcasts may still get through
+        }
+        if (ms.startMulti(pilotId(), pilotName())) {
+            prefs.edit().putBoolean("mrMulti", true).apply();
+            say("Racing together as " + pilotName() + ": phones on the same Wi-Fi (or one phone's hotspot) with the same course and "
+                    + "mode see each other. Races start together once everyone holds at the start.");
+        } else {
+            say("Could not open the network for racing together (port " + com.devilcg.goggles2bridge.mr.NetLink.PORT + ").");
+        }
+    }
+
+    private void leaveMulti(MrSession ms) {
+        ms.stopMulti();
+        prefs.edit().putBoolean("mrMulti", false).apply();
+        releaseMulticast();
+    }
+
+    private void releaseMulticast() {
+        if (multicast != null) {
+            try { multicast.release(); } catch (RuntimeException ignored) { }
+            multicast = null;
+        }
+    }
+
+    private void askPilotName(MrSession ms) {
+        final android.widget.EditText e = new android.widget.EditText(this);
+        e.setText(pilotName());
+        e.setSelectAllOnFocus(true);
+        e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});
+        new AlertDialog.Builder(this)
+                .setTitle("Pilot name")
+                .setView(e)
+                .setPositiveButton("OK", (d, w) -> {
+                    String n = e.getText().toString().trim();
+                    if (n.isEmpty()) return;
+                    prefs.edit().putString("pilotName", n).apply();
+                    if (ms.lobby() != null) { ms.stopMulti(); ms.startMulti(pilotId(), n); }
+                    say("Pilot name: " + n);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     // ---------------------------------------------------------------- leaderboard (MR gates)
 
     /** The course's leaderboard and ghost from the preferences; saved again whenever they change. */
@@ -955,7 +1037,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         line = (mrLaps > 0 ? "Race · " + mrLaps + " laps" : "Practice") + " · lens " + (calibrated ? "calibrated" : LENSES[lens].equals("Auto")
                 ? "auto" : LENSES[lens]) + " · " + line;
         line = (mapped > 0 ? "Measured map · " + mapped + " markers · " : "") + line;
-        if (bridge != null && mrSession != null) line = "Live · tap: restart, lens, marker map, sound, leaderboard\n" + line;
+        if (bridge != null && mrSession != null) line = "Live · tap: restart, lens, marker map, sound, Wi-Fi race, leaderboard\n" + line;
         else if (kind == Kind.TEST_PICTURE) line += "\nNot drawn on the test picture: use a camera or the receiver.";
         mrStep.set(Step.OK, "MR gates · on", line);
     }
@@ -1028,6 +1110,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
                     }));
                     mrSession.sfx.musicOn = prefs.getBoolean("mrMusic", true);
                     mrSession.sfx.effectsOn = prefs.getBoolean("mrEffects", true);
+                    if (prefs.getBoolean("mrMulti", false)) joinMulti(mrSession);
                     final String key = calibKey();
                     mrSession.setCalibrationListener(json -> runOnUiThread(() -> {
                         if (json != null) {
@@ -1107,6 +1190,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         runOnUiThread(() -> {
             bridge = null;
             if (mrSession != null) mrSession.release();
+            releaseMulticast();
             mrSession = null;
             lockPickers(false);
             showMr();

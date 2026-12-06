@@ -67,7 +67,7 @@ public final class Game {
             this.last = g.last;
             this.delta = g.delta;
             this.raceTime = g.phase == Phase.RACING ? now - g.goTime : g.phase == Phase.FINISHED ? g.total : 0;
-            this.countdown = g.phase == Phase.COUNTDOWN ? (int) Math.ceil(COUNTDOWN_S - (now - g.countStart)) : 0;
+            this.countdown = g.phase == Phase.COUNTDOWN ? Math.min(3, (int) Math.ceil(COUNTDOWN_S - (now - g.countStart))) : 0;
             double[] lt = new double[g.raceTimes.size()];
             for (int i = 0; i < lt.length; i++) lt[i] = g.raceTimes.get(i);
             this.lapTimes = lt;
@@ -104,8 +104,20 @@ public final class Game {
     /** Sounds the game asks for, in order (drained by the player). */
     public enum Sound { COUNT, GO, GATE, LAP, BEST, RECORD, FINAL, FINISH, FALSE_START }
 
+    /** Race progress for the standings: gates passed since GO (start included), at what race time, and whether the
+     *  drone holds at the start ready for a shared countdown. */
+    public static final class Progress {
+        public final int gates;
+        public final double time;
+        public final boolean ready;
+        Progress(int gates, double time, boolean ready) { this.gates = gates; this.time = time; this.ready = ready; }
+    }
+
     private final Course course;
     private final Records records;
+    private volatile boolean holdStart;          // racing others: wait for the shared GO
+    private int progress;
+    private double progressT;
     private final List<Sound> sounds = new ArrayList<>();
     private int lastCount;
     private float[] trail = new float[4 * 256];
@@ -178,7 +190,7 @@ public final class Game {
     private void tick(double now) {
         switch (phase) {
             case WAITING:
-                if (status == Status.TRACKING && trackedSince >= 0 && now - trackedSince >= READY_S) {
+                if (!holdStart && status == Status.TRACKING && trackedSince >= 0 && now - trackedSince >= READY_S) {
                     phase = Phase.COUNTDOWN;
                     countStart = now;
                     lastCount = 0;
@@ -188,13 +200,15 @@ public final class Game {
             case COUNTDOWN: {
                 if (now - countStart >= COUNTDOWN_S) {
                     phase = Phase.RACING;
-                    goTime = now;
+                    goTime = countStart + COUNTDOWN_S;          // shared starts: the same instant on every phone
                     raceTimes.clear();
+                    progress = 0;
+                    progressT = 0;
                     say("GO!", true, now);
                     sound(Sound.GO);
                     break;
                 }
-                int k = (int) Math.ceil(COUNTDOWN_S - (now - countStart));
+                int k = Math.min(3, (int) Math.ceil(COUNTDOWN_S - (now - countStart)));
                 if (k != lastCount) { lastCount = k; sound(Sound.COUNT); }
                 break;
             }
@@ -220,8 +234,10 @@ public final class Game {
         if (phase == Phase.WAITING || phase == Phase.FINISHED) return;
         if (phase == Phase.COUNTDOWN) {                      // crossing the start before GO
             if (hit[0]) {
-                countStart = now;
-                lastCount = 0;
+                if (!holdStart) {                   // alone: the countdown starts again; racing others: GO stays
+                    countStart = now;
+                    lastCount = 0;
+                }
                 say("FALSE START", false, now);
                 sound(Sound.FALSE_START);
             }
@@ -231,6 +247,7 @@ public final class Game {
         int target = nextGate();
         if (!hit[target]) return;
         g.get(target).passed = true;
+        if (phase == Phase.RACING) { progress++; progressT = now - goTime; }
         if (!started) {
             started = true;
             lap = 1;
@@ -301,6 +318,24 @@ public final class Game {
     public synchronized List<Double> laps() { return new ArrayList<>(laps); }
 
     public Records records() { return records; }
+
+    /** Racing others: hold at the start until {@link #syncStart}. */
+    public void holdStart(boolean hold) { holdStart = hold; }
+
+    /** The shared GO at local time {@code goAt}: the countdown runs to it (a race waiting or counting down). */
+    public synchronized void syncStart(double goAt, double now) {
+        if (phase != Phase.WAITING && phase != Phase.COUNTDOWN) return;
+        if (goAt - now > COUNTDOWN_S + 3 || goAt < now) return;      // stale or far off: ignore
+        if (phase == Phase.WAITING) lastCount = 0;
+        phase = Phase.COUNTDOWN;
+        countStart = goAt - COUNTDOWN_S;
+        raceRank = 0;
+    }
+
+    public synchronized Progress progress(double now) {
+        boolean ready = phase == Phase.WAITING && status == Status.TRACKING && trackedSince >= 0 && now - trackedSince >= READY_S;
+        return new Progress(progress, progressT, ready);
+    }
 
     /** Sounds asked for since the last call. */
     public synchronized List<Sound> sounds() {

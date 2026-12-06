@@ -569,6 +569,66 @@ public class MrCoreTest {
         assertEquals(0.45, e.gates.get(0).zc, 1e-9);
     }
 
+    @Test public void lobbyPacketsStandingsAndSharedStart() {
+        Course c = room();
+        Game ga = new Game(c, 0, 3), gb = new Game(room(), 0, 3);
+        ga.holdStart(true);
+        gb.holdStart(true);
+        Lobby a = new Lobby(100, "Alice", "room", 3), b = new Lobby(200, "보람", "room", 3);
+        Lobby other = new Lobby(300, "Carl", "desk", 3);
+        double[] t = {0};
+        hover(ga, c, 1.5, t);                                   // both hold at the start
+        double[] u = {0};
+        hover(gb, c, 1.5, u);
+        a.fill(ga.snapshot(t[0]), ga.progress(t[0]));
+        b.fill(gb.snapshot(u[0]), gb.progress(u[0]));
+        assertTrue(a.me.ready);
+        assertEquals(0, a.receive(b.state(1), b.state(1).length, 10));
+        assertEquals(0, b.receive(a.state(1), a.state(1).length, 10));
+        assertEquals(0, a.receive(other.state(1), other.state(1).length, 10));
+        assertEquals(2, a.heard(10).size());
+        assertEquals(1, a.rivals(10).size());                   // the desk pilot races elsewhere
+        assertEquals("보람", a.rivals(10).get(0).name);
+        assertTrue(a.holdStart(10));
+        assertArrayEquals(new double[]{2, 2}, new double[]{a.readyCount(10)[0], a.readyCount(10)[1]});
+        assertNull(b.maybeStart(10, 50_000));                   // only the lowest id starts
+        byte[] st = a.maybeStart(10, 50_000);
+        assertNotNull(st);
+        assertNull(a.maybeStart(10.5, 50_500));                 // once
+        long go = b.receive(st, st.length, 10.01);
+        assertEquals(50_000 + (long) ((Game.COUNTDOWN_S + Lobby.START_LEAD_S) * 1000), go);
+        // a phone holding for others does not count down alone; the shared GO starts it
+        Game g = new Game(room(), 0, 3);
+        g.holdStart(true);
+        double[] w = {0};
+        hover(g, c, 3, w);
+        assertEquals(Game.Phase.WAITING, g.snapshot(w[0]).phase);
+        g.syncStart(w[0] + 4.5, w[0]);
+        assertEquals(Game.Phase.COUNTDOWN, g.snapshot(w[0]).phase);
+        assertEquals(3, g.snapshot(w[0]).countdown);
+        hover(g, c, 4.6, w);
+        assertEquals(Game.Phase.RACING, g.snapshot(w[0]).phase);
+        assertTrue(g.snapshot(w[0]).raceTime < 0.2);
+        fly(g, c, 0, w);
+        fly(g, c, 1, w);
+        assertEquals(2, g.progress(w[0]).gates);
+        // standings: more gates ahead; finished first
+        a.me.phase = Game.Phase.RACING.ordinal();
+        a.me.progress = 5;
+        a.me.progT = 9;
+        Lobby.Pilot pb = a.rivals(10).get(0);
+        pb.phase = Game.Phase.RACING.ordinal();
+        pb.progress = 5;
+        pb.progT = 8;
+        assertEquals(2, a.place(10));
+        a.me.progress = 6;
+        assertEquals(1, a.place(10));
+        pb.phase = Game.Phase.FINISHED.ordinal();
+        pb.total = 30;
+        assertEquals(2, a.place(10));
+        assertEquals(0, a.place(20));                           // not heard for 10 s: racing alone again
+    }
+
     private static int count(boolean[] b) {
         int n = 0;
         for (boolean x : b) if (x) n++;

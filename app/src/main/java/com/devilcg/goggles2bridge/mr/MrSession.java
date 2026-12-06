@@ -27,6 +27,10 @@ public final class MrSession {
     private volatile boolean calibrating;
     private volatile CalibrationListener listener;
     private volatile boolean mapping, finishMap;
+    private volatile Lobby lobby;
+    private volatile NetLink net;
+    private final String courseName;
+    private final int raceLaps;
     private volatile MapListener mapListener;
     private static Boolean openCv;
 
@@ -39,6 +43,8 @@ public final class MrSession {
     /** With the course's {@code records} (leaderboard and ghost; saved by the caller through {@link Records#onChange}). */
     public MrSession(Course course, double lensDeg, int raceLaps, String calibJson, Records records) {
         this.game = new Game(course, now(), raceLaps, records);
+        this.courseName = course.name;
+        this.raceLaps = raceLaps;
         this.crsf = new Crsf(game::attitude);
         this.lensDeg = lensDeg;
         this.calib = calibJson;
@@ -65,8 +71,40 @@ public final class MrSession {
 
     public void restart() { game.restart(now()); }
 
-    /** When the run ends: the radio and the sound. */
+    // ---------------------------------------------------------------- racing together (Wi-Fi)
+
+    /** Joins the pilots on this Wi-Fi as {@code name}; false if the network port could not be opened. */
+    public boolean startMulti(int id, String name) {
+        stopMulti();
+        Lobby l = new Lobby(id, name, courseName, raceLaps);
+        NetLink n = new NetLink(l, () -> {
+            double t = now();
+            l.fill(game.snapshot(t), game.progress(t));
+            return true;
+        }, go -> {
+            double t = now();
+            game.syncStart(t + (go - System.currentTimeMillis()) / 1000.0, t);
+        });
+        if (!n.start()) return false;
+        lobby = l;
+        net = n;
+        return true;
+    }
+
+    public void stopMulti() {
+        NetLink n = net;
+        net = null;
+        lobby = null;
+        game.holdStart(false);
+        if (n != null) n.stop();
+    }
+
+    /** The lobby while racing together, else null. */
+    public Lobby lobby() { return lobby; }
+
+    /** When the run ends: the radio, the network and the sound. */
     public void release() {
+        stopMulti();
         stopTelemetry();
         sfx.release();
     }
