@@ -119,6 +119,20 @@ The receiver must say **UVC** (shows up as a USB camera) and **OTG**. Any of the
 
 Not compatible: digital systems (DJI O3/O4, Walksnail, HDZero) - they are not analog. Prices are rough (Dec 2026).
 
+## Phone settings (once, before flying)
+
+When the phone saves power by slowing or closing the app, the picture stutters or the delay grows. Samsung Galaxy
+names below; other phones have the same switches under similar names.
+
+1. **Power saving off**: Settings › Battery › Power saving **off**.
+2. **No battery limit for this app**: Settings › Apps › Goggles Bridge › Battery › **Unrestricted**.
+3. **Not a sleeping app**: Settings › Battery › Background usage limits › **Put unused apps to sleep off**, and add
+   Goggles Bridge to **Never sleeping apps**.
+4. **Performance profile** (where offered): Settings › Battery › Performance profile › **Standard** (not Light).
+5. **USB permission always**: when the receiver or goggles are plugged in, tick **"Always open for this USB device"**.
+6. **Keep the app in front** while flying; don't switch apps. The screen stays on while the app is open.
+7. **Heat and power**: charge through a PD hub while flying and take off a thick case. A hot phone slows itself down.
+
 ## This app or HaloOS?
 
 [HaloOS](https://halo.racecopter.io/) is a separate, independent add-on that installs on DJI Goggles 2 and can show a
