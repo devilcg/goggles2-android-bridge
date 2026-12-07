@@ -133,7 +133,7 @@ USB capture card straight in the goggles. Both get analog video into DJI goggles
 
 **Lowest delay matters most** (racing, tight gaps): HaloOS. **Stock goggles, just a phone**, or the MR gates: this
 app. For less delay here: set the VTX to NTSC (30 frames instead of PAL's 25) and pick a receiver that can send
-uncompressed YUYV; the app uses it when offered.
+uncompressed YUYV (the next version uses it first, [#20](https://github.com/devilcg/goggles2-android-bridge/pull/20)).
 
 ## MR gates (Bangguseok Drone AR, app version)
 
