@@ -68,12 +68,39 @@ final class VideoEncoder {
     void start() throws Exception {
         int fps = source.frameRate(this.fps);   // tell the encoder the real rate: its per-frame budget depends on it
         actualFps = fps;
+        codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+        encoderName = codec.getName();
+        // Most to least: the full low-delay set with the chip's own low-latency switch, without it, then the
+        // plain set (some encoders refuse an optional key)
+        RuntimeException last = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                codec.configure(format(fps, attempt), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                last = null;
+                break;
+            } catch (RuntimeException e) {
+                last = e;
+                codec.reset();
+            }
+        }
+        if (last != null) throw last;
+        surface = codec.createInputSurface();
+        codec.start();
+        running = true;
+        drainer = new Thread(this::drain, "encoder-out");
+        drainer.start();
+        source.start(surface, width, height, fps, sink);
+    }
+
+    /** {@code level} 0: everything incl. the vendor low-latency key, 1: without it, 2: the plain set. */
+    private MediaFormat format(int fps, int level) {
         MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+        if (level >= 2) return f;
         f.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel42);
         f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
@@ -87,27 +114,12 @@ final class VideoEncoder {
             f.setInteger(MediaFormat.KEY_VIDEO_QP_P_MIN, qpMin);
             f.setInteger(MediaFormat.KEY_VIDEO_QP_P_MAX, 51);
         }
-        codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
-        encoderName = codec.getName();
-        try {
-            codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-        } catch (RuntimeException e) {
-            // some encoders refuse an optional key: retry with the plain set
-            f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
-            f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-            f.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
-            f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-            f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
-            f.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-            codec.reset();
-            codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        String name = encoderName.toLowerCase(java.util.Locale.ROOT);
+        if (level == 0 && (name.contains("qti") || name.contains("qcom"))) {
+            // Snapdragon: hands each frame out as soon as it's encoded instead of holding a few
+            f.setInteger("vendor.qti-ext-enc-low-latency.enable", 1);
         }
-        surface = codec.createInputSurface();
-        codec.start();
-        running = true;
-        drainer = new Thread(this::drain, "encoder-out");
-        drainer.start();
-        source.start(surface, width, height, fps, sink);
+        return f;
     }
 
     /** Asks the encoder for a keyframe now (after a dropped frame). */

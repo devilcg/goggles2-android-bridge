@@ -45,6 +45,8 @@ final class GlScaler {
     private FloatBuffer labelQuad;                       // texture rows run top-down: t flipped
     private long lastFrameNs = System.nanoTime(), flatSinceNs = -1;
     private int frameCount;
+    /** Pictures that came in from the source (not the snow drawn without one). */
+    private volatile long framesIn;
     private boolean flat;
     /** Analog receiver: its flat no-video screen counts as lost signal (not for phone cameras: a blank wall is fine). */
     volatile boolean watchFlat;
@@ -166,6 +168,7 @@ final class GlScaler {
     private void draw() {
         if (texture == null) return;
         texture.updateTexImage();
+        framesIn++;
         texture.getTransformMatrix(matrix);
         GLES20.glViewport(0, 0, outW, outH);
         GLES20.glClearColor(0, 0, 0, 1);
@@ -207,6 +210,9 @@ final class GlScaler {
         if (ts == 0 || Math.abs(ts - now) > 1_000_000_000L) ts = now;  // clock: the drawing time (the latency meter uses it)
         present(ts);
     }
+
+    /** How many pictures came in from the source so far. */
+    long framesIn() { return framesIn; }
 
     private void present(long ts) {
         EGLExt.eglPresentationTimeANDROID(display, eglSurface, ts);
