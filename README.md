@@ -119,6 +119,22 @@ The receiver must say **UVC** (shows up as a USB camera) and **OTG**. Any of the
 
 Not compatible: digital systems (DJI O3/O4, Walksnail, HDZero) - they are not analog. Prices are rough (Dec 2026).
 
+## This app or HaloOS?
+
+[HaloOS](https://halo.racecopter.io/) is a separate, independent add-on that installs on DJI Goggles 2 and can show a
+USB capture card straight in the goggles. Both get analog video into DJI goggles; they suit different pilots.
+
+| | This app | HaloOS |
+|---|---|---|
+| Goggles | **stock, nothing installed** | an add-on installed on the goggles, at your own risk |
+| Path | receiver → phone (re-encodes to H.264) → goggles over USB | receiver → AV-to-HDMI → capture card → goggles |
+| Delay | higher: the phone encodes and the goggles decode; an all-in-one OTG receiver alone is about 100 ms | lower: about 22 ms plus the AV-to-HDMI converter, as HaloOS states |
+| Also | MR gates, phone DVR, NO SIGNAL screen, VTX channel plan | head tracking, DJI Neo, HDMI In for consoles and laptops |
+
+**Lowest delay matters most** (racing, tight gaps): HaloOS. **Stock goggles, just a phone**, or the MR gates: this
+app. For less delay here: set the VTX to NTSC (30 frames instead of PAL's 25) and pick a receiver that can send
+uncompressed YUYV; the app uses it when offered.
+
 ## MR gates (Bangguseok Drone AR, app version)
 
 **Virtual FPV gates over the analog picture, in DJI Goggles 2.** Put a few printed ArUco markers on the floor and you
