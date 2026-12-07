@@ -71,27 +71,86 @@ final class UvcSource implements VideoEncoder.Source {
         camera = new UVCCamera();
         camera.open(monitor.openDevice(device));
 
-        // largest picture that fits the encoder; MJPEG first (less USB bandwidth), else YUYV
-        int format = UVCCamera.FRAME_FORMAT_MJPEG;
-        Size best = pick(camera.getSupportedSizeList(UVCCamera.FRAME_FORMAT_MJPEG), width, height);
-        if (best == null) {
+        // Lowest delay first: the fastest frame rate, and at the same rate YUYV, which comes uncompressed (MJPEG has
+        // to be decoded on the phone first). MJPEG when YUYV can't give the same picture size, or doesn't work.
+        Size mjpeg = pick(camera.getSupportedSizeList(UVCCamera.FRAME_FORMAT_MJPEG), width, height);
+        Size yuyv = pick(camera.getSupportedSizeList(UVCCamera.FRAME_FORMAT_YUYV), width, height);
+        if (mjpeg == null && yuyv == null) throw new IllegalStateException("The receiver lists no picture sizes.");
+        boolean sameSize = mjpeg != null && yuyv != null && mjpeg.width == yuyv.width && mjpeg.height == yuyv.height;
+        int format;
+        Size best;
+        if (yuyv != null && (mjpeg == null || (sameSize && maxFps(yuyv) >= maxFps(mjpeg)))) {
             format = UVCCamera.FRAME_FORMAT_YUYV;
-            best = pick(camera.getSupportedSizeList(UVCCamera.FRAME_FORMAT_YUYV), width, height);
+            best = yuyv;
+        } else {
+            format = UVCCamera.FRAME_FORMAT_MJPEG;
+            best = mjpeg;
         }
-        if (best == null) throw new IllegalStateException("The receiver lists no picture sizes.");
         try {
-            camera.setPreviewSize(best.width, best.height, format);
+            preview(best, format);
         } catch (RuntimeException e) {     // some receivers only stream one format well
             format = format == UVCCamera.FRAME_FORMAT_MJPEG ? UVCCamera.FRAME_FORMAT_YUYV : UVCCamera.FRAME_FORMAT_MJPEG;
-            camera.setPreviewSize(best.width, best.height, format);
+            preview(best, format);
         }
+        this.size = best;
+        this.format = format;
+        this.otherFormatFits = sameSize;
         scaler = new GlScaler(target, width, height, best.width, best.height, mr == null ? null : mr.renderer(true));
         scaler.watchFlat = true;
         camera.setPreviewDisplay(scaler.input());
         camera.startPreview();
-        described = "analog receiver " + name(device) + ", " + best.width + "x" + best.height
-                + (format == UVCCamera.FRAME_FORMAT_MJPEG ? " MJPEG" : " YUYV") + " fitted into " + width + "x" + height
-                + (mr != null ? ", MR gates" : "");
+        this.outW = width;
+        this.outH = height;
+        describe(best, format);
+        // A receiver behind a USB hub (shared with the goggles) can accept uncompressed YUYV and then send
+        // nothing: no bandwidth for it. Then MJPEG, at the same size, so the picture keeps its shape.
+        if (format == UVCCamera.FRAME_FORMAT_YUYV && otherFormatFits) {
+            Thread t = new Thread(this::checkYuyv, "uvc-yuyv-check");
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    private Size size;
+    private int format, outW, outH;
+    private boolean otherFormatFits;
+
+    private void preview(Size s, int format) {
+        int fps = Math.max(1, Math.round(maxFps(s)));
+        camera.setPreviewSize(s.width, s.height, UVCCamera.DEFAULT_PREVIEW_MIN_FPS, Math.max(fps, 30), format,
+                UVCCamera.DEFAULT_BANDWIDTH);
+    }
+
+    private void describe(Size s, int format) {
+        described = "analog receiver " + name(device) + ", " + s.width + "x" + s.height
+                + (format == UVCCamera.FRAME_FORMAT_MJPEG ? " MJPEG" : " YUYV (uncompressed, lower delay)")
+                + " fitted into " + outW + "x" + outH + (mr != null ? ", MR gates" : "");
+    }
+
+    private void checkYuyv() {
+        try { Thread.sleep(2500); } catch (InterruptedException e) { return; }
+        UVCCamera c = camera;
+        GlScaler sc = scaler;
+        if (c == null || sc == null || sc.framesIn() > 0) return;
+        android.util.Log.w("UvcSource", "No pictures in YUYV after 2.5 s: switching the receiver to MJPEG");
+        try {
+            c.stopPreview();
+            camera.setPreviewSize(size.width, size.height, UVCCamera.DEFAULT_PREVIEW_MIN_FPS,
+                    Math.max(30, Math.round(maxFps(size))), UVCCamera.FRAME_FORMAT_MJPEG, UVCCamera.DEFAULT_BANDWIDTH);
+            c.setPreviewDisplay(sc.input());
+            c.startPreview();
+            format = UVCCamera.FRAME_FORMAT_MJPEG;
+            describe(size, format);
+        } catch (RuntimeException e) {
+            android.util.Log.w("UvcSource", "MJPEG didn't start either: " + e);
+        }
+    }
+
+    /** The highest frame rate the receiver lists for this size; 30 when it lists none. */
+    static float maxFps(Size s) {
+        float best = 0;
+        if (s != null && s.fps != null) for (float f : s.fps) best = Math.max(best, f);
+        return best > 0 ? best : 30;
     }
 
     private static Size pick(List<Size> sizes, int maxW, int maxH) {
