@@ -311,7 +311,7 @@ Every push is built on GitHub Actions; raising `versionName` in `app/build.gradl
    the camera permission: it treats receivers as cameras). No receiver: the phone's back camera is used.
 2. **Goggles**: open More › DJI Virtual Flight on the goggles, then tap. It turns green and shows fps and Mbps.
 
-The gear (top right) opens the developer panel: picture override (Auto / Test / Back / Front), resolution, encoder
+The gear (top right) opens the developer panel: picture override (Auto / Test / Back / Front), resolution (720p, 1080p, and 540p / 480p to test: less delay if the goggles show them), encoder
 numbers, the 56 KB frame-size bar and the log.
 
 Why a userspace driver: Android's own USB camera support (Camera2 `LENS_FACING_EXTERNAL`) exists on very few
