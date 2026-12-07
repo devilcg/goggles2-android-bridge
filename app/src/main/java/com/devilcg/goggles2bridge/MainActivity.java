@@ -66,7 +66,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
     /** Picture override in the developer panel. AUTO: receiver if plugged in, else the back camera. */
     private static final int AUTO = 0, TEST = 1, BACK = 2, FRONT = 3;
     private static final String[] PICTURES = {"Auto", "Test", "Back cam", "Front cam"};
-    private static final String[] SIZES = {"720p", "1080p"};
+    private static final String[] SIZES = {"720p", "1080p", "540p test", "480p test"};
+    /** Sent picture sizes, same order as SIZES. 540p and 480p: smaller frames encode and decode faster, but whether
+     *  Goggles 2 shows them is not known yet; if the goggles stay black, go back to 720p. */
+    private static final int[][] SIZE_WH = {{1280, 720}, {1920, 1080}, {960, 540}, {848, 480}};
     /** Camera field of view for the MR gates (no calibration): Auto = phone 70°, receiver 110°. */
     private static final String[] LENSES = {"Auto", "70°", "100°", "130°"};
     private static final double[] LENS_DEG = {0, 70, 100, 130};
@@ -78,7 +81,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private SharedPreferences prefs;
     private Bridge bridge;
     private int picture = AUTO;
-    private boolean hd720 = true;       // 1280x720 (default): Goggles 2 shows it, and fast motion has no blocks, unlike 1080p
+    private int size;                   // 0 = 1280x720 (default): Goggles 2 shows it, and fast motion has no blocks, unlike 1080p
     private Kind kind = Kind.NONE;
     private UsbDevice receiverDevice;
     private boolean startAfterSource;   // the goggles step was pressed first: start once the source is ready
@@ -154,7 +157,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
         usb = (UsbManager) getSystemService(USB_SERVICE);
         prefs = getSharedPreferences("bridge", MODE_PRIVATE);
         picture = prefs.getInt("picture", AUTO);
-        hd720 = prefs.getBoolean("hd720", true);
+        size = prefs.getInt("size", prefs.getBoolean("hd720", true) ? 0 : 1);
+        if (size < 0 || size >= SIZES.length) size = 0;
         mrCourse = prefs.getString("mrCourse", null);
         mrLaps = prefs.getInt("mrLaps", 0);
         lens = prefs.getInt("lens", 0);
@@ -326,9 +330,9 @@ public class MainActivity extends Activity implements Bridge.Listener {
         });
         c.addView(picturePicker, gap(8));
         c.addView(caps("Resolution"), gap(14));
-        sizePicker = segmented(SIZES, sizeTabs, hd720 ? 0 : 1, i -> {
-            hd720 = i == 0;
-            prefs.edit().putBoolean("hd720", hd720).apply();
+        sizePicker = segmented(SIZES, sizeTabs, size, i -> {
+            size = i;
+            prefs.edit().putInt("size", size).apply();
         });
         c.addView(sizePicker, gap(8));
         c.addView(caps("MR lens (field of view)"), gap(14));
@@ -1368,9 +1372,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
                 }
             }
             // Fold4 cameras at 1080p: P-frames of 59-72 KB at 6-5 Mbps, settled at 2.5 Mbps / QP 46
-            bridge = new Bridge(link, hd720 ? 1280 : 1920, hd720 ? 720 : 1080, FPS,
-                    phoneCam && !hd720 ? 3 : 0, this::newSource, this);
-            final int vw = hd720 ? 1280 : 1920, vh = hd720 ? 720 : 1080;
+            final int vw = SIZE_WH[size][0], vh = SIZE_WH[size][1];
+            bridge = new Bridge(link, vw, vh, FPS, phoneCam && size == 1 ? 3 : 0, this::newSource, this);
             dvr = new Dvr(this, vw, vh, new Dvr.Listener() {
                 @Override public void saved(String name, double seconds) {
                     say(String.format(Locale.US, "DVR: saved %s (%.0f s) in Movies/AERORUSH.", name, seconds));
