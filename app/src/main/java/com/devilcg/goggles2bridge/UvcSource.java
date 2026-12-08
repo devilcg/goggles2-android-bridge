@@ -29,8 +29,17 @@ final class UvcSource implements VideoEncoder.Source {
     private String described = "analog receiver";
     private final MrSession mr;
 
+    /** Receiver formats for {@code formatChoice}: auto, YUY2 (uncompressed) first, MJPEG first. */
+    static final int FORMAT_AUTO = 0, FORMAT_YUYV = 1, FORMAT_MJPEG = 2;
+    private final int formatChoice;
+
     /** {@code mr}: draw the MR gates over the picture, or null. */
     UvcSource(Context context, UsbDevice device, MrSession mr) {
+        this(context, device, mr, FORMAT_AUTO);
+    }
+
+    UvcSource(Context context, UsbDevice device, MrSession mr, int formatChoice) {
+        this.formatChoice = formatChoice;
         this.context = context.getApplicationContext();
         this.device = device;
         this.mr = mr;
@@ -71,21 +80,22 @@ final class UvcSource implements VideoEncoder.Source {
         camera = new UVCCamera();
         camera.open(monitor.openDevice(device));
 
-        // Lowest delay first: the fastest frame rate, and at the same rate YUYV, which comes uncompressed (MJPEG has
-        // to be decoded on the phone first). MJPEG when YUYV can't give the same picture size, or doesn't work.
-        Size mjpeg = pick(camera.getSupportedSizeList(UVCCamera.FRAME_FORMAT_MJPEG), width, height);
+        // Auto, lowest delay first: the fastest frame rate, and at the same rate YUYV, which comes uncompressed (MJPEG
+        // has to be decoded on the phone first). MJPEG when YUYV can't give the same picture size, or doesn't work.
+        // The developer panel can force YUY2 or MJPEG, to compare receivers and capture sticks.
+        java.util.List<Size> mjpegs = camera.getSupportedSizeList(UVCCamera.FRAME_FORMAT_MJPEG);
+        Size mjpeg = pick(mjpegs, width, height);
         Size yuyv = pick(camera.getSupportedSizeList(UVCCamera.FRAME_FORMAT_YUYV), width, height);
         if (mjpeg == null && yuyv == null) throw new IllegalStateException("The receiver lists no picture sizes.");
         boolean sameSize = mjpeg != null && yuyv != null && mjpeg.width == yuyv.width && mjpeg.height == yuyv.height;
-        int format;
-        Size best;
-        if (yuyv != null && (mjpeg == null || (sameSize && maxFps(yuyv) >= maxFps(mjpeg)))) {
-            format = UVCCamera.FRAME_FORMAT_YUYV;
-            best = yuyv;
-        } else {
-            format = UVCCamera.FRAME_FORMAT_MJPEG;
-            best = mjpeg;
+        boolean useYuyv;
+        switch (formatChoice) {
+            case FORMAT_YUYV: useYuyv = yuyv != null; break;
+            case FORMAT_MJPEG: useYuyv = mjpeg == null; break;
+            default: useYuyv = yuyv != null && (mjpeg == null || (sameSize && maxFps(yuyv) >= maxFps(mjpeg)));
         }
+        int format = useYuyv ? UVCCamera.FRAME_FORMAT_YUYV : UVCCamera.FRAME_FORMAT_MJPEG;
+        Size best = useYuyv ? yuyv : mjpeg;
         try {
             preview(best, format);
         } catch (RuntimeException e) {     // some receivers only stream one format well
@@ -94,7 +104,8 @@ final class UvcSource implements VideoEncoder.Source {
         }
         this.size = best;
         this.format = format;
-        this.otherFormatFits = sameSize;
+        // MJPEG at the same size to fall back to, if YUYV sends nothing
+        this.otherFormatFits = format == UVCCamera.FRAME_FORMAT_YUYV && has(mjpegs, best);
         scaler = new GlScaler(target, width, height, best.width, best.height, mr == null ? null : mr.renderer(true));
         scaler.watchFlat = true;
         camera.setPreviewDisplay(scaler.input());
@@ -144,6 +155,12 @@ final class UvcSource implements VideoEncoder.Source {
         } catch (RuntimeException e) {
             android.util.Log.w("UvcSource", "MJPEG didn't start either: " + e);
         }
+    }
+
+    static boolean has(java.util.List<Size> sizes, Size s) {
+        if (sizes == null || s == null) return false;
+        for (Size o : sizes) if (o.width == s.width && o.height == s.height) return true;
+        return false;
     }
 
     /** The highest frame rate the receiver lists for this size; 30 when it lists none. */
