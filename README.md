@@ -161,7 +161,14 @@ the receiver through the 5V pin and the receiver's USB-C stays empty, or the rec
 5V pin stays unconnected: never both. Check the stick's pin labels before connecting.
 
 Delay: the OTG receiver straight into the phone is about 100 ms on its own (maker's figure). With the capture stick
-in YUY2 (developer panel › Receiver format › YUY2) **we aim for about 50 ms**; our estimate from the parts is 60-90 ms.
+in YUY2 (developer panel › Receiver format › YUY2) **we aim for about 50 ms**, close to what HaloOS gives (about 22 ms
+plus its capture card and converter), and **expect about 60-70 ms**: a clear cut in delay for the price of a ~$10
+capture stick.
+
+Why it's faster: **uncompressed (YUY2) all the way to the encoder**. The OTG receiver compresses each picture to
+JPEG and the phone has to decompress it again; the capture stick sends YUY2 at the analog picture's own size
+(720x480), so there is nothing to compress, nothing to decompress and nothing to rescale before the phone's
+encoder. Each picture goes on as soon as it's captured instead of waiting in the receiver's buffer.
 **Not measured yet**: the developer panel's full-screen clock gives the real number.
 
 ## MR gates (Bangguseok Drone AR, app version)
