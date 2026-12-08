@@ -19,6 +19,13 @@ work the same way (not yet tested). Goggles 3 is not supported.
   Snapdragon low-latency encoding, frames sent the moment they're encoded, **540p / 480p** to test, **Language**
   picker (Phone / English / 한국어). All in the developer panel (gear, top right).
 
+- **✨ Picture clean-up** (main screen › "Recording & picture"): **Original / Clean / Sharp / Vivid**, on the phone's
+  GPU with no delay added. Clean takes out analog snow and the comb of interlaced lines and keeps edges (about half
+  the noise on a test frame); Sharp adds crisp edges without bringing the snow back; Vivid adds a little contrast and
+  colour for washed-out analog. Changes at once while flying; the DVR records it too.
+
+<img src="docs/media/picture-cleanup.png" width="640" alt="Picture clean-up on a simulated noisy analog frame: Original, Clean, Sharp, Vivid">
+
 Wiring, delay figures and what the app does: **[Receiver setup we chose](#receiver-setup-we-chose)**.
 
 ### Core video features (v0.17.0)

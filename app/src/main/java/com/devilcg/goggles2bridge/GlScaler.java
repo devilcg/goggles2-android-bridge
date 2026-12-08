@@ -28,6 +28,9 @@ final class GlScaler {
     /** How the picture fills the goggles: 0 its own shape with black bars (4:3 analog), 1 stretched to 16:9,
      *  2 filled (cropped top and bottom). */
     static volatile int aspect;
+    /** Picture clean-up on the GPU, changeable while sending: 0 original, 1 clean (less analog noise, edges kept),
+     *  2 clean + sharp, 3 clean + sharp + vivid (a little more contrast and colour, for washed-out analog). */
+    static volatile int enhance;
     /** No picture: the stream stopped, or the receiver shows a flat screen (lost video). Read by the app. */
     static volatile boolean signalLost;
 
@@ -64,10 +67,26 @@ final class GlScaler {
     private static final String VS =
             "attribute vec4 aPos; attribute vec4 aTex; uniform mat4 uTex; varying vec2 vTex;\n"
             + "void main() { gl_Position = aPos; vTex = (uTex * aTex).xy; }\n";
+    // One pass, five samples, no frames kept: no delay added. Clean averages each pixel with its four neighbours,
+    // weighting a neighbour less the more it differs (noise is small differences, edges are big ones), so snow and
+    // the comb of interlaced lines go and edges stay (about half the noise on a test frame). Sharp adds back the
+    // difference to the plain neighbour average, only where it is bigger than noise, so the snow doesn't come back.
     private static final String FS =
             "#extension GL_OES_EGL_image_external : require\n"
             + "precision mediump float; varying vec2 vTex; uniform samplerExternalOES sTex;\n"
-            + "void main() { gl_FragColor = texture2D(sTex, vTex); }\n";
+            + "uniform float uMode; uniform vec2 uStep;\n"
+            + "vec3 near(vec3 c, vec3 n, inout float w) { float k = clamp(1.0 - 3.0 * distance(c, n), 0.0, 1.0); w += k; return n * k; }\n"
+            + "void main() {\n"
+            + "  vec3 c = texture2D(sTex, vTex).rgb;\n"
+            + "  if (uMode < 0.5) { gl_FragColor = vec4(c, 1.0); return; }\n"
+            + "  vec3 l = texture2D(sTex, vTex - vec2(uStep.x, 0.0)).rgb, r = texture2D(sTex, vTex + vec2(uStep.x, 0.0)).rgb;\n"
+            + "  vec3 u = texture2D(sTex, vTex - vec2(0.0, uStep.y)).rgb, d = texture2D(sTex, vTex + vec2(0.0, uStep.y)).rgb;\n"
+            + "  float w = 1.0; vec3 sum = c + near(c, l, w) + near(c, r, w) + near(c, u, w) + near(c, d, w);\n"
+            + "  vec3 o = sum / w;\n"
+            + "  if (uMode > 1.5) { vec3 e = o - 0.25 * (l + r + u + d); o += 0.8 * e * smoothstep(0.06, 0.2, length(e)); }\n"
+            + "  if (uMode > 2.5) { float y = dot(o, vec3(0.299, 0.587, 0.114)); o = mix(vec3(y), o, 1.18); o = (o - 0.5) * 1.08 + 0.5; }\n"
+            + "  gl_FragColor = vec4(clamp(o, 0.0, 1.0), 1.0);\n"
+            + "}\n";
 
     private final int outW, outH, inW, inH;
     private final HandlerThread thread = new HandlerThread("gl-scaler");
@@ -77,7 +96,7 @@ final class GlScaler {
     private EGLSurface eglSurface = EGL14.EGL_NO_SURFACE;
     private SurfaceTexture texture;
     private Surface input;
-    private int program, texId, aPos, aTex, uTex;
+    private int program, texId, aPos, aTex, uTex, uMode, uStep;
     private final float[] matrix = new float[16];
     private FloatBuffer quad;
     private volatile Exception setupError;
@@ -125,6 +144,8 @@ final class GlScaler {
         aPos = GLES20.glGetAttribLocation(program, "aPos");
         aTex = GLES20.glGetAttribLocation(program, "aTex");
         uTex = GLES20.glGetUniformLocation(program, "uTex");
+        uMode = GLES20.glGetUniformLocation(program, "uMode");
+        uStep = GLES20.glGetUniformLocation(program, "uStep");
         float[] q = {-1, -1, 0, 0, 1, -1, 1, 0, -1, 1, 0, 1, 1, 1, 1, 1};   // x, y, s, t
         quad = ByteBuffer.allocateDirect(q.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         quad.put(q).position(0);
@@ -311,6 +332,8 @@ final class GlScaler {
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId);
         GLES20.glUniformMatrix4fv(uTex, 1, false, matrix, 0);
+        GLES20.glUniform1f(uMode, enhance);
+        GLES20.glUniform2f(uStep, 1f / Math.max(1, inW), 1f / Math.max(1, inH));
         quad.position(0);
         GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 16, quad);
         GLES20.glEnableVertexAttribArray(aPos);
