@@ -29,7 +29,7 @@ final class VideoCard {
     private final MainActivity a;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView rec, recLine, warn, latency;
-    private final TextView[] shapes = new TextView[3];
+    private final TextView[] shapes = new TextView[3], looks = new TextView[4];
     volatile double pipelineMs = Double.NaN;
     private String lastSaved;
 
@@ -94,6 +94,29 @@ final class VideoCard {
         shHint.setPadding(0, dp(6), 0, 0);
         c.addView(shHint);
 
+        // picture clean-up
+        TextView lk = text(T.s("Picture clean-up", "화질 개선"), 12, MUTED, true);
+        lk.setPadding(0, dp(14), 0, dp(8));
+        c.addView(lk);
+        LinearLayout lchips = new LinearLayout(a);
+        String[] llabels = {T.s("Original", "원본"), T.s("Clean", "깨끗하게"), T.s("Sharp", "선명하게"), T.s("Vivid", "생생하게")};
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            TextView t = text(llabels[i], 13, TEXT, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(4), dp(9), dp(4), dp(9));
+            t.setOnClickListener(v -> setLook(k));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.leftMargin = dp(6);
+            lchips.addView(t, lp);
+            looks[i] = t;
+        }
+        c.addView(lchips);
+        TextView lkHint = text(T.s("On the phone's GPU, no delay added: Clean takes out analog snow and line flicker and keeps edges; Sharp adds crisper edges; Vivid adds a little contrast and colour. Changes apply at once, the DVR records it too.",
+                "폰 GPU로 처리해 지연이 늘지 않아요. 깨끗하게: 아날로그 노이즈·줄 떨림을 줄이고 윤곽은 살려요. 선명하게: 윤곽을 또렷하게. 생생하게: 대비와 색을 조금 더. 바로 적용되고 DVR에도 그대로 녹화돼요."), 11, MUTED, false);
+        lkHint.setPadding(0, dp(6), 0, 0);
+        c.addView(lkHint);
+
         // no-video warning and latency
         warn = text("", 13, RED, true);
         warn.setPadding(0, dp(10), 0, 0);
@@ -105,6 +128,7 @@ final class VideoCard {
         c.addView(latency);
 
         GlScaler.aspect = a.prefs().getInt("aspect", 0);
+        GlScaler.enhance = Math.max(0, Math.min(3, a.prefs().getInt("enhance", 0)));
         refresh();
         tick();
         return c;
@@ -113,6 +137,12 @@ final class VideoCard {
     private void setShape(int k) {
         GlScaler.aspect = k;
         a.prefs().edit().putInt("aspect", k).apply();
+        refresh();
+    }
+
+    private void setLook(int k) {
+        GlScaler.enhance = k;
+        a.prefs().edit().putInt("enhance", k).apply();
         refresh();
     }
 
@@ -154,6 +184,11 @@ final class VideoCard {
             boolean sel = GlScaler.aspect == i;
             shapes[i].setBackground(round(sel ? ORANGE : CARD2, 16));
             shapes[i].setTextColor(sel ? INK : TEXT);
+        }
+        for (int i = 0; i < 4; i++) {
+            boolean sel = GlScaler.enhance == i;
+            looks[i].setBackground(round(sel ? ORANGE : CARD2, 16));
+            looks[i].setTextColor(sel ? INK : TEXT);
         }
         boolean lost = live && GlScaler.signalLost;
         warn.setVisibility(lost ? View.VISIBLE : View.GONE);
