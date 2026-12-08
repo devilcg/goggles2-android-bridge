@@ -44,7 +44,7 @@ public final class MarkerPrint extends PrintDocumentAdapter {
 
     private MarkerPrint(Context ctx, String title, int[] ids, double[] sizes, boolean board) {
         this.ctx = ctx; this.title = title; this.ids = ids; this.sizes = sizes; this.board = board;
-        this.ko = "ko".equals(Locale.getDefault().getLanguage());
+        this.ko = com.devilcg.goggles2bridge.T.ko();
     }
 
     /** Opens the print screen for the course's markers (A4, portrait). Needs OpenCV loaded. */
