@@ -7,7 +7,21 @@ video and sends it into **stock (not rooted) DJI Goggles 2** over USB, through t
 **More › DJI Virtual Flight** mode. No computer. **Goggles Integra** uses the same Virtual Flight route and should
 work the same way (not yet tested). Goggles 3 is not supported.
 
-## New (v0.17.0) — core video features
+## New (v0.18) — less delay: the receiver and capture stick we chose
+
+- **📡 Our receiver: BCUBE VTX-OTG** (5.8 GHz UVC OTG, 640x480 30 fps, USB-C, 26 g): plugs straight into the phone, and
+  also has an **AV output** (Audio · Video · 5V · GND).
+- **⚡ For less delay: AV-to-USB capture stick** (MacroSilicon MS210x, about ₩14,000): takes the receiver's AV output
+  and sends **uncompressed YUY2 720x480**. Goggles 2 takes H.264 only, so the phone compresses once; with YUY2 that is
+  the **only** compression (an OTG receiver's JPEG is compressed, decompressed and compressed again). **Aim about
+  50 ms, expect about 60-70 ms** (HaloOS: about 22 ms plus its capture card). Not measured yet.
+- **🧠 In the app**: uncompressed capture first with MJPEG fallback, **Receiver format** picker (Auto / YUY2 / MJPEG),
+  Snapdragon low-latency encoding, frames sent the moment they're encoded, **540p / 480p** to test, **Language**
+  picker (Phone / English / 한국어). All in the developer panel (gear, top right).
+
+Wiring, delay figures and what the app does: **[Receiver setup we chose](#receiver-setup-we-chose)**.
+
+### Core video features (v0.17.0)
 
 Features of the **bridge app itself**, with or without the MR gates: the main screen's **"Recording & picture"** card.
 
@@ -111,6 +125,8 @@ The receiver must say **UVC** (shows up as a USB camera) and **OTG**. Any of the
 
 | Item | Why | About |
 |---|---|---|
+| ★ **BCUBE VTX-OTG** (5.8 GHz UVC OTG, USB-C, AV output) | **our pick**: straight into the phone, and its AV output feeds the capture stick below | AliExpress |
+| ★ **AV-to-USB capture stick** (MacroSilicon MS210x, 1.25 mm 4-pin in, YUY2 720x480) | **our pick for less delay**: uncompressed into the phone ([wiring](#receiver-setup-we-chose)) | ₩14,000 |
 | **Eachine ROTG02** (5.8 GHz, 150 ch, diversity, UVC OTG) | the common one; FPV apps see it as "USB2.0 PC Camera"; about 100 ms on its own | £26 / ₩45,000 |
 | **Skydroid 5.8G UVC** (dual antenna OTG receiver) | same idea, often sold with a USB-C lead | $40 / ₩55,000 |
 | **EWRF 5.8G 48CH OTG UVC** | older, 48 channels | $55 |
