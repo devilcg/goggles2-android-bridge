@@ -72,6 +72,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private static final int[][] SIZE_WH = {{1280, 720}, {1920, 1080}, {960, 540}, {848, 480}};
     /** Camera field of view for the MR gates (no calibration): Auto = phone 70°, receiver 110°. */
     private static final String[] LENSES = {"Auto", "70°", "100°", "130°"};
+    /** Receiver video format, same order as UvcSource.FORMAT_*: auto, YUY2 (uncompressed) or MJPEG. */
+    private static final String[] FORMATS = {"Auto", "YUY2", "MJPEG"};
     private static final double[] LENS_DEG = {0, 70, 100, 130};
 
     /** What the source step settled on. */
@@ -94,13 +96,13 @@ public class MainActivity extends Activity implements Bridge.Listener {
     Dvr dvr() { return dvr; }
     private String mrCourse;            // null: MR gates off
     private int mrLaps;                 // 0: practice, else a race of that many laps
-    private int lens;
+    private int lens, receiverFormat;
     private MrSession mrSession;
     private TextView clock, hint, logView, logToggle, vFps, vMbps, vStep, vKey, vP, vDropped, budgetText;
     private View budgetFill;
-    private LinearLayout devPanel, picturePicker, sizePicker, lensPicker;
+    private LinearLayout devPanel, picturePicker, sizePicker, lensPicker, formatPicker;
     private final TextView[] pictureTabs = new TextView[PICTURES.length], sizeTabs = new TextView[SIZES.length],
-            lensTabs = new TextView[LENSES.length];
+            lensTabs = new TextView[LENSES.length], formatTabs = new TextView[FORMATS.length];
     private final ArrayDeque<String> lines = new ArrayDeque<>();
     private boolean logOpen;
 
@@ -159,6 +161,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
         picture = prefs.getInt("picture", AUTO);
         size = prefs.getInt("size", prefs.getBoolean("hd720", true) ? 0 : 1);
         if (size < 0 || size >= SIZES.length) size = 0;
+        receiverFormat = prefs.getInt("receiverFormat", UvcSource.FORMAT_AUTO);
+        if (receiverFormat < 0 || receiverFormat >= FORMATS.length) receiverFormat = UvcSource.FORMAT_AUTO;
         mrCourse = prefs.getString("mrCourse", null);
         mrLaps = prefs.getInt("mrLaps", 0);
         lens = prefs.getInt("lens", 0);
@@ -335,6 +339,12 @@ public class MainActivity extends Activity implements Bridge.Listener {
             prefs.edit().putInt("size", size).apply();
         });
         c.addView(sizePicker, gap(8));
+        c.addView(caps("Receiver format"), gap(14));
+        formatPicker = segmented(FORMATS, formatTabs, receiverFormat, i -> {
+            receiverFormat = i;
+            prefs.edit().putInt("receiverFormat", receiverFormat).apply();
+        });
+        c.addView(formatPicker, gap(8));
         c.addView(caps("MR lens (field of view)"), gap(14));
         lensPicker = segmented(LENSES, lensTabs, lens, i -> {
             lens = i;
@@ -492,6 +502,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         float a = on ? 0.45f : 1f;
         picturePicker.setAlpha(a);
         sizePicker.setAlpha(a);
+        formatPicker.setAlpha(a);
         lensPicker.setAlpha(a);
     }
 
@@ -559,7 +570,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private VideoEncoder.Source newSource() {
         switch (kind) {
             case TEST_PICTURE: return new PatternSource();
-            case RECEIVER: return new UvcSource(this, receiverDevice, mrSession);
+            case RECEIVER: return new UvcSource(this, receiverDevice, mrSession, receiverFormat);
             case USB_CAMERA: return new CameraSource(this, CameraSource.EXTERNAL, mrSession);
             case FRONT_CAMERA: return new CameraSource(this, CameraSource.FRONT, mrSession);
             default: return new CameraSource(this, CameraSource.BACK, mrSession);
