@@ -74,6 +74,8 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private static final String[] LENSES = {"Auto", "70°", "100°", "130°"};
     /** Receiver video format, same order as UvcSource.FORMAT_*: auto, YUY2 (uncompressed) or MJPEG. */
     private static final String[] FORMATS = {"Auto", "YUY2", "MJPEG"};
+    /** App language, same order as T.choice: the phone's, English, Korean. */
+    private static final String[] LANGUAGES = {"Phone", "English", "한국어"};
     private static final double[] LENS_DEG = {0, 70, 100, 130};
 
     /** What the source step settled on. */
@@ -100,9 +102,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private MrSession mrSession;
     private TextView clock, hint, logView, logToggle, vFps, vMbps, vStep, vKey, vP, vDropped, budgetText;
     private View budgetFill;
-    private LinearLayout devPanel, picturePicker, sizePicker, lensPicker, formatPicker;
+    private LinearLayout devPanel, picturePicker, sizePicker, lensPicker, formatPicker, languagePicker;
     private final TextView[] pictureTabs = new TextView[PICTURES.length], sizeTabs = new TextView[SIZES.length],
-            lensTabs = new TextView[LENSES.length], formatTabs = new TextView[FORMATS.length];
+            lensTabs = new TextView[LENSES.length], formatTabs = new TextView[FORMATS.length],
+            languageTabs = new TextView[LANGUAGES.length];
     private final ArrayDeque<String> lines = new ArrayDeque<>();
     private boolean logOpen;
 
@@ -158,6 +161,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         usb = (UsbManager) getSystemService(USB_SERVICE);
         prefs = getSharedPreferences("bridge", MODE_PRIVATE);
+        T.choice = Math.max(0, Math.min(LANGUAGES.length - 1, prefs.getInt("language", 0)));
         picture = prefs.getInt("picture", AUTO);
         size = prefs.getInt("size", prefs.getBoolean("hd720", true) ? 0 : 1);
         if (size < 0 || size >= SIZES.length) size = 0;
@@ -345,6 +349,15 @@ public class MainActivity extends Activity implements Bridge.Listener {
             prefs.edit().putInt("receiverFormat", receiverFormat).apply();
         });
         c.addView(formatPicker, gap(8));
+        c.addView(caps("Language"), gap(14));
+        languagePicker = segmented(LANGUAGES, languageTabs, T.choice, i -> {
+            if (i == T.choice) return;
+            if (isLive()) { tell("Stop the goggles to change the language.", "언어는 고글 송출을 멈춘 뒤에 바꿀 수 있어요."); return; }
+            prefs.edit().putInt("language", i).apply();
+            T.choice = i;
+            recreate();                     // the screens are built in code: build them again in the new language
+        });
+        c.addView(languagePicker, gap(8));
         c.addView(caps("MR lens (field of view)"), gap(14));
         lensPicker = segmented(LENSES, lensTabs, lens, i -> {
             lens = i;

@@ -247,13 +247,13 @@ public final class CourseEditorView extends View {
             text.setTextAlign(Paint.Align.CENTER);
             text.setTextSize(14 * density);
             text.setColor(SEL);
-            boolean ko = "ko".equals(java.util.Locale.getDefault().getLanguage());
+            boolean ko = com.devilcg.goggles2bridge.T.ko();
             c.drawText((ko ? "바닥을 탭해서 놓기: " : "Tap the floor to place: ") + label(addType), getWidth() / 2f, 22 * density, text);
         }
     }
 
     static String label(String type) {
-        boolean ko = "ko".equals(java.util.Locale.getDefault().getLanguage());
+        boolean ko = com.devilcg.goggles2bridge.T.ko();
         for (int i = 0; i < Obstacle.TYPES.length; i++)
             if (Obstacle.TYPES[i].equals(type)) return ko ? Obstacle.LABELS_KO[i] : Obstacle.LABELS[i];
         for (int i = 0; i < CourseDraft.TYPES.length; i++)
