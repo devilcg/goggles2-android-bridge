@@ -10,8 +10,8 @@ android {
         applicationId 'com.devilcg.goggles2bridge'
         minSdk 30           // MediaFormat.KEY_LATENCY needs Android 11
         targetSdk 35
-        versionCode 23
-        versionName '0.18.4'
+        versionCode 24
+        versionName '0.18.5'
         // the native libraries (UVC driver, OpenCV) are for phones: keep the APK small
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
