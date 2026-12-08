@@ -165,8 +165,9 @@ in YUY2 (developer panel › Receiver format › YUY2) **we aim for about 50 ms*
 plus its capture card and converter), and **expect about 60-70 ms**: a clear cut in delay for the price of a ~$10
 capture stick.
 
-Why it's faster: **uncompressed (YUY2) all the way to the encoder**. The OTG receiver compresses each picture to
-JPEG and the phone has to decompress it again; the capture stick sends YUY2 at the analog picture's own size
+Why it's faster: Goggles 2 takes H.264 only, so the phone has to compress once whatever the source. With an
+**uncompressed (YUY2) capture that one compression is the only one**: the OTG receiver compresses each picture to
+JPEG and the phone has to decompress it again before compressing it to H.264 (three steps); the capture stick sends YUY2 at the analog picture's own size
 (720x480), so there is nothing to compress, nothing to decompress and nothing to rescale before the phone's
 encoder. Each picture goes on as soon as it's captured instead of waiting in the receiver's buffer.
 **Not measured yet**: the developer panel's full-screen clock gives the real number.
