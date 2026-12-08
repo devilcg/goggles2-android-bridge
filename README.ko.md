@@ -128,7 +128,22 @@ MR 게이트 쪽 기능은 따로: **[MR 게이트](#mr-게이트-방구석-드�
 
 **지연이 가장 중요하면**(레이스, 좁은 틈 통과) HaloOS. **고글 개조 없이 폰만으로**, 또는 MR 게이트를 쓰려면 이 앱.
 이 앱에서 지연을 줄이려면: VTX를 NTSC로(PAL 25프레임 대신 30프레임), 비압축(YUYV) 출력이 되는 수신기를 고른다.
-다음 버전부터 앱이 수신기가 지원하면 YUYV를 먼저 쓴다([#20](https://github.com/devilcg/goggles2-android-bridge/pull/20)).
+0.18.1부터 앱이 수신기가 지원하면 YUYV를 먼저 쓴다([#20](https://github.com/devilcg/goggles2-android-bridge/pull/20)).
+
+### 우리가 고른 수신 구성
+
+| 부품 | 제품 | 이유 |
+|---|---|---|
+| 수신기 | **BCUBE VTX-OTG** 5.8GHz OTG 수신기 ([제조사](https://github.com/BCUBE-RC/VTX-OTG)): 5645-5945MHz, 640x480 30fps, USB-C, 안테나 1개, 26g | 폰에 바로 꽂아 쓰고, **AV 출력**(4핀: Audio, Video, 5V, GND)도 있음 |
+| 지연이 느껴지면 | **AV→USB 캡처 모듈** (MacroSilicon MS210x, 1.25mm 4핀 입력): 비압축 YUY2 720x480 30fps, 또는 MJPEG 최대 1280x720 60fps | 수신기의 USB 영상 대신 AV 출력을 받음: 빠른 캡처 한 단계, YUY2면 폰에서 풀 것이 없음 |
+
+캡처 모듈 연결: 수신기 **Video → 모듈 영상, GND → GND** (Audio는 선택). 5V는 둘 중 하나만: 모듈이 5V 핀으로 수신기
+전원을 주고 수신기 USB-C는 비우거나, 수신기는 자기 USB-C로 전원을 받고 5V 핀은 연결하지 않는다. 연결 전에 모듈의
+핀 표시를 꼭 확인한다.
+
+지연: OTG 수신기를 폰에 바로 꽂으면 수신기만 약 100ms(제조사 수치). 캡처 모듈을 YUY2로 쓰면(개발자 패널 › Receiver
+format › YUY2) **목표는 약 50ms**, 부품으로 계산한 예상은 60-90ms. **아직 실측 전**이며, 개발자 패널의 전체화면 시계로
+실제 값을 잴 수 있다.
 
 ## MR 게이트 (방구석 드론 AR, 앱 버전)
 

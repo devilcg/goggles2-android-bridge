@@ -147,7 +147,22 @@ USB capture card straight in the goggles. Both get analog video into DJI goggles
 
 **Lowest delay matters most** (racing, tight gaps): HaloOS. **Stock goggles, just a phone**, or the MR gates: this
 app. For less delay here: set the VTX to NTSC (30 frames instead of PAL's 25) and pick a receiver that can send
-uncompressed YUYV (the next version uses it first, [#20](https://github.com/devilcg/goggles2-android-bridge/pull/20)).
+uncompressed YUYV (used first since 0.18.1, [#20](https://github.com/devilcg/goggles2-android-bridge/pull/20)).
+
+### Receiver setup we chose
+
+| Part | What | Why |
+|---|---|---|
+| Receiver | **BCUBE VTX-OTG** 5.8 GHz OTG receiver ([maker](https://github.com/BCUBE-RC/VTX-OTG)): 5645-5945 MHz, 640x480 30 fps, USB-C, one antenna, 26 g | plugs straight into the phone; also has an **AV output** (4 pins: Audio, Video, 5V, GND) |
+| If the delay shows | **AV-to-USB capture stick** (MacroSilicon MS210x, 1.25 mm 4-pin input): YUY2 720x480 30 fps uncompressed, or MJPEG up to 1280x720 60 fps | takes the receiver's AV output instead of its own USB video: one fast capture step, nothing to decode on the phone with YUY2 |
+
+Wiring for the capture stick: receiver **Video → stick video, GND → GND** (Audio optional). 5V: either the stick powers
+the receiver through the 5V pin and the receiver's USB-C stays empty, or the receiver gets its own USB-C power and the
+5V pin stays unconnected: never both. Check the stick's pin labels before connecting.
+
+Delay: the OTG receiver straight into the phone is about 100 ms on its own (maker's figure). With the capture stick
+in YUY2 (developer panel › Receiver format › YUY2) **we aim for about 50 ms**; our estimate from the parts is 60-90 ms.
+**Not measured yet**: the developer panel's full-screen clock gives the real number.
 
 ## MR gates (Bangguseok Drone AR, app version)
 
