@@ -171,6 +171,21 @@ JPEG and the phone has to decompress it again; the capture stick sends YUY2 at t
 encoder. Each picture goes on as soon as it's captured instead of waiting in the receiver's buffer.
 **Not measured yet**: the developer panel's full-screen clock gives the real number.
 
+What the app does for low delay:
+
+- **Uncompressed first**: takes YUY2 from the receiver or capture stick when offered (0.18.1); if it sends nothing for
+  2.5 s, MJPEG at the same size by itself. The developer panel can force YUY2 or MJPEG to compare (0.18.3).
+- **The receiver's fastest frame rate** is asked for.
+- **No copies, no screen in the way**: each picture goes through OpenGL straight into the encoder's input surface; the
+  phone's display and its refresh rate play no part.
+- **Encoder set for real time**: Baseline H.264, no B-frames, real-time priority, low-latency mode, and on Snapdragon
+  phones the chip's own low-latency switch (falls back to the plain settings where refused, 0.18.1).
+- **Sent as soon as encoded**: each frame goes to the goggles over USB straight away, no queue to fill.
+- **Smaller pictures to test**: 540p and 480p in the developer panel; less to encode and decode if the goggles show them
+  (0.18.2).
+- **Measure it**: live delay of the phone's part while sending, and a full-screen clock for the whole glass-to-glass
+  delay.
+
 ## MR gates (Bangguseok Drone AR, app version)
 
 **Virtual FPV gates over the analog picture, in DJI Goggles 2.** Put a few printed ArUco markers on the floor and you
