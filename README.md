@@ -7,6 +7,17 @@ video and sends it into **stock (not rooted) DJI Goggles 2** over USB, through t
 **More › DJI Virtual Flight** mode. No computer. **Goggles Integra** uses the same Virtual Flight route and should
 work the same way (not yet tested). Goggles 3 is not supported.
 
+> **🚀 Now a second route — SDR direct: no receiver, no capture stick. More ways to fly.** We tested sending analog
+> FPV to DJI Goggles 2 with **just a phone and a cheap Wi-Fi SDR dongle** (RTL8812BU). The phone receives the 5.8 GHz
+> analog video in software and sends it to the goggles over the same Virtual Flight USB route — **no analog receiver,
+> no capture stick, no HDMI box**. This targets **SDR-level latency**, far below the capture route.
+>
+> So you now have **two routes, pick what suits you**: the **capture route** on this page works today and is
+> well-tested; the **SDR route** needs less hardware and aims for lower latency (video pipeline validated on hardware
+> with a test card on Goggles 2; live analog and latency numbers are coming next). Built on
+> [Auburn/fpvDROID](https://github.com/Auburn/fpvDROID)'s SDR receiver with our goggles output —
+> see the [fork](https://github.com/devilcg/fpvDROID/tree/goggles2-output).
+
 ## New (v0.18) — less delay: the receiver and capture stick we chose
 
 - **📡 Our receiver: BCUBE VTX-OTG** (5.8 GHz UVC OTG, 640x480 30 fps, USB-C, 26 g): plugs straight into the phone, and
