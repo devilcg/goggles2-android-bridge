@@ -13,10 +13,21 @@ work the same way (not yet tested). Goggles 3 is not supported.
 > no capture stick, no HDMI box**. This targets **SDR-level latency**, far below the capture route.
 >
 > So you now have **two routes, pick what suits you**: the **capture route** on this page works today and is
-> well-tested; the **SDR route** needs less hardware and aims for lower latency (video pipeline validated on hardware
-> with a test card on Goggles 2; live analog and latency numbers are coming next). Built on
+> well-tested; the **SDR route** needs less hardware and aims for lower latency. Built on
 > [Auburn/fpvDROID](https://github.com/Auburn/fpvDROID)'s SDR receiver with our goggles output —
 > see the [fork](https://github.com/devilcg/fpvDROID/tree/goggles2-output).
+
+## Demo — SDR route, live analog in colour (2026-12-12)
+
+The SDR route now decodes **real 5.8 GHz analog PAL live on the phone, in rich colour, at low latency** — it
+feels no different from a direct FPV RX feed. Estimated glass-to-glass latency **~20–35 ms** (USB capture +
+display dominate, not the decoder), on par with analog goggles. The decoder runs line-by-line (strips) with a
+vertical flywheel: no tearing, no roll.
+
+<a href="docs/media/demo-low-latency.mp4"><img src="docs/media/demo-poster.png" width="300" alt="SDR route demo — analog FPV decoded in colour on a phone"></a>
+
+▶ **[Watch the demo video](docs/media/demo-low-latency.mp4)** · latency write-up and frames in
+[`docs/reviews/`](docs/reviews/2026-12-12-streaming-decoder-latency.md).
 
 ## New (v0.18) — less delay: the receiver and capture stick we chose
 
