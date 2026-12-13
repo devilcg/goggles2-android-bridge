@@ -29,6 +29,18 @@ vertical flywheel: no tearing, no roll.
 ▶ **[Watch the demo video](docs/media/demo-low-latency.mp4)** · latency write-up and frames in
 [`docs/reviews/`](docs/reviews/2026-12-12-streaming-decoder-latency.md).
 
+**SDR route — what we used (shopping list):**
+
+- **Wi-Fi SDR dongle (the "receiver"):** NEXI 802.11ac dual-band — **RTL8812BU** chipset. Any AC1300-class
+  RTL8812BU USB 3.0 adapter works; it is *not* an HDZero receiver, just a cheap Wi-Fi dongle.
+- **Powered USB hub:** UGREEN Uno 6-port USB 3.2 — must have its **own power input** (USB-C 3.2 in,
+  USB-A 3.2 ports). It powers the dongle so the phone doesn't drain.
+- **Android phone** + **DJI Goggles 2 / Integra** (goggles on a **USB-A** port — ⚠️ C-to-C does not work).
+
+The app for this route is the SDR fork — [devilcg/aerorush-demod](https://github.com/devilcg/aerorush-demod)
+(and the [fpvDROID fork](https://github.com/devilcg/fpvDROID/tree/goggles2-output)). The UVC analog-receiver
+route below uses different hardware (see its own shopping list).
+
 ## New (v0.18) — less delay: the receiver and capture stick we chose
 
 - **📡 Our receiver: BCUBE VTX-OTG** (5.8 GHz UVC OTG, 640x480 30 fps, USB-C, 26 g): plugs straight into the phone, and
