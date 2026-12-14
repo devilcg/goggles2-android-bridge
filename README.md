@@ -17,6 +17,13 @@ work the same way (not yet tested). Goggles 3 is not supported.
 > [Auburn/fpvDROID](https://github.com/Auburn/fpvDROID)'s SDR receiver with our goggles output —
 > see the [fork](https://github.com/devilcg/fpvDROID/tree/goggles2-output).
 
+
+> ### ⚠️ Known issue — fix coming in the next release
+> A blocky, "digital"-looking **break-up of the picture during motion** has been found on some setups.
+> Until the next release fixes it, **lower the goggle size to ~90%** in the app (**View** tab → *Goggles size*).
+> The black border keeps each frame under the goggles' per-frame limit, so it breaks up much less.
+> A cleaner VTX/camera power feed (a filtered BEC, not a noisy ESC BEC) also helps at the source.
+
 ## Demo — SDR route, live analog in colour (2026-12-12)
 
 The SDR route now decodes **real 5.8 GHz analog PAL live on the phone, in rich colour, at low latency** — it
