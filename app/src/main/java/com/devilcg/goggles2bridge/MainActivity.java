@@ -158,6 +158,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Crash.install(this);   // capture any uncaught (incl. worker-thread) exception to crash.log
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         usb = (UsbManager) getSystemService(USB_SERVICE);
         prefs = getSharedPreferences("bridge", MODE_PRIVATE);
@@ -230,6 +231,16 @@ public class MainActivity extends Activity implements Bridge.Listener {
         });
         clearMetrics();
         say("Ready.");
+        String lastCrash = Crash.readLast(this);
+        if (lastCrash != null) {                       // a previous run crashed — surface it
+            devPanel.setVisibility(View.VISIBLE);      // the log lives in the Developer panel
+            say("── previous crash (" + Crash.path(this) + ") ──");
+            say(lastCrash);
+            say("── end crash ── (fixed? clear it from the Developer panel)");
+            tell("A previous crash was logged — see the Developer panel, or pull "
+                            + Crash.path(this),
+                    "이전 크래쉬가 기록됐어요 — 개발자 패널에서 보거나 " + Crash.path(this) + " 를 꺼내세요.");
+        }
         if (UvcSource.find(usb) != null && picture == AUTO) connectSource();   // receiver already plugged in
     }
 
