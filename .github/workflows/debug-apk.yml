@@ -1,0 +1,41 @@
+# Builds a debug APK on pushes to non-main branches and publishes it as a rolling
+# prerelease (bridge-debug) so branch builds can be downloaded and tested.
+name: debug-apk
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: debug-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build debug APK
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Publish rolling debug release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+          cp app/build/outputs/apk/debug/app-debug.apk "goggles2-bridge-$v.apk"
+          gh release delete bridge-debug --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh release create bridge-debug goggles2-bridge-*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Bridge debug (latest branch build)" \
+            --notes "Auto-built debug APK from ${GITHUB_REF_NAME} ($v, ${GITHUB_SHA}). Debug-signed: uninstall the Play/release build first if it won't update." \
+            --prerelease

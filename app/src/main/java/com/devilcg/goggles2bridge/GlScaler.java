@@ -94,6 +94,13 @@ final class GlScaler {
     private EGLDisplay display = EGL14.EGL_NO_DISPLAY;
     private EGLContext context = EGL14.EGL_NO_CONTEXT;
     private EGLSurface eglSurface = EGL14.EGL_NO_SURFACE;
+    private EGLConfig eglConfig;
+    // Phone preview: the same frames drawn to an on-screen surface too (null = off). Set from the UI thread,
+    // the EGL surface is made/destroyed and drawn only on the GL thread.
+    private volatile Surface previewWant;
+    private volatile int pvW, pvH;
+    private Surface previewHave;
+    private EGLSurface previewEgl = EGL14.EGL_NO_SURFACE;
     private SurfaceTexture texture;
     private Surface input;
     private int program, texId, aPos, aTex, uTex, uMode, uStep;
@@ -125,6 +132,60 @@ final class GlScaler {
     /** The surface the camera writes into. */
     Surface input() { return input; }
 
+    /** Show the same picture on an on-screen surface too (the phone preview). Pass null to stop. */
+    void setPreview(Surface s, int w, int h) {
+        previewWant = s; pvW = w; pvH = h;
+        if (handler != null) handler.post(this::managePreview);
+    }
+
+    void clearPreview() {
+        previewWant = null;
+        if (handler != null) handler.post(this::managePreview);
+    }
+
+    /** GL thread: make or drop the preview's EGL surface to match what the UI asked for. */
+    private void managePreview() {
+        Surface want = previewWant;
+        if (want == previewHave) return;
+        if (previewEgl != EGL14.EGL_NO_SURFACE) {
+            if (EGL14.eglGetCurrentSurface(EGL14.EGL_DRAW) == previewEgl)
+                EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context);
+            EGL14.eglDestroySurface(display, previewEgl);
+            previewEgl = EGL14.EGL_NO_SURFACE;
+        }
+        previewHave = want;
+        if (want != null && want.isValid()) {
+            try {
+                previewEgl = EGL14.eglCreateWindowSurface(display, eglConfig, want, new int[]{EGL14.EGL_NONE}, 0);
+            } catch (RuntimeException e) {
+                android.util.Log.w("GlScaler", "preview surface failed: " + e);
+                previewEgl = EGL14.EGL_NO_SURFACE; previewHave = null;
+            }
+        }
+    }
+
+    /** GL thread: draw the frame already in the texture onto the preview surface, fitting the preview's size. */
+    private void drawPreview() {
+        if (previewHave != previewWant) managePreview();
+        if (previewEgl == EGL14.EGL_NO_SURFACE) return;
+        int pw = pvW, ph = pvH;
+        if (pw <= 0 || ph <= 0) return;
+        if (!EGL14.eglMakeCurrent(display, previewEgl, previewEgl, context)) return;
+        GLES20.glViewport(0, 0, pw, ph);
+        GLES20.glClearColor(0, 0, 0, 1);
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
+        int w, h, x, y;
+        if (aspect == 1) { x = 0; y = 0; w = pw; h = ph; }
+        else {
+            float s = aspect == 2 ? Math.max(pw / (float) inW, ph / (float) inH) : Math.min(pw / (float) inW, ph / (float) inH);
+            w = Math.round(inW * s); h = Math.round(inH * s); x = (pw - w) / 2; y = (ph - h) / 2;
+        }
+        GLES20.glViewport(x, y, w, h);
+        drawPicture();
+        EGL14.eglSwapBuffers(display, previewEgl);
+        EGL14.eglMakeCurrent(display, eglSurface, eglSurface, context);   // back to the encoder surface
+    }
+
     private void setup(Surface output) {
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
         int[] v = new int[2];
@@ -135,6 +196,7 @@ final class GlScaler {
         int[] n = new int[1];
         if (!EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, n, 0) || n[0] == 0)
             throw new IllegalStateException("No recordable EGL config");
+        eglConfig = configs[0];
         context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT,
                 new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE}, 0);
         eglSurface = EGL14.eglCreateWindowSurface(display, configs[0], output, new int[]{EGL14.EGL_NONE}, 0);
@@ -230,6 +292,7 @@ final class GlScaler {
         long ts = texture.getTimestamp(), now = System.nanoTime();   // 0 from some producers (the UVC driver), or another
         if (ts == 0 || Math.abs(ts - now) > 1_000_000_000L) ts = now;  // clock: the drawing time (the latency meter uses it)
         present(ts);
+        drawPreview();   // the same frame onto the phone preview, if one is attached
     }
 
     /** How many pictures came in from the source so far. */
@@ -374,6 +437,8 @@ final class GlScaler {
             if (texture != null) { texture.release(); texture = null; }
             if (display != EGL14.EGL_NO_DISPLAY) {
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+                if (previewEgl != EGL14.EGL_NO_SURFACE) { EGL14.eglDestroySurface(display, previewEgl); previewEgl = EGL14.EGL_NO_SURFACE; }
+                previewHave = null;
                 if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, eglSurface);
                 if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context);
                 // no eglTerminate: the default display is shared with the app's own UI drawing

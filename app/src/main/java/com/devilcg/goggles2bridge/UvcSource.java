@@ -63,6 +63,18 @@ final class UvcSource implements VideoEncoder.Source {
                 + String.format(" (%04x:%04x)", d.getVendorId(), d.getProductId());
     }
 
+    private volatile Surface pvSurface;
+    private volatile int pvW, pvH;
+
+    /** Show the receiver's picture on an on-screen surface too (the phone preview); null stops it. Kept pending if
+     *  the scaler isn't up yet, and applied when {@link #start} builds it. */
+    void setPreview(Surface s, int w, int h) {
+        pvSurface = s; pvW = w; pvH = h;
+        GlScaler sc = scaler;
+        if (sc != null) { if (s != null) sc.setPreview(s, w, h); else sc.clearPreview(); }
+    }
+    void clearPreview() { setPreview(null, 0, 0); }
+
     @Override public String describe() { return described; }
 
     @Override public int frameRate(int wanted) { return 30; }    // analog video: 30 (NTSC) or 25 (PAL)
@@ -108,6 +120,7 @@ final class UvcSource implements VideoEncoder.Source {
         this.otherFormatFits = format == UVCCamera.FRAME_FORMAT_YUYV && has(mjpegs, best);
         scaler = new GlScaler(target, width, height, best.width, best.height, mr == null ? null : mr.renderer(true));
         scaler.watchFlat = true;
+        if (pvSurface != null) scaler.setPreview(pvSurface, pvW, pvH);   // a phone preview asked for before the scaler was up
         camera.setPreviewDisplay(scaler.input());
         camera.startPreview();
         this.outW = width;

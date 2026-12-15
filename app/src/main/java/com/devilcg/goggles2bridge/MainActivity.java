@@ -30,6 +30,9 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.Choreographer;
 import android.view.Gravity;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -93,6 +96,13 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private Step sourceStep, gogglesStep;
     private MrScreen mrScreen;
     private VideoCard videoCard;
+    private volatile UvcSource activeUvc;     // the receiver source now running, for the phone preview (null: none)
+    private FrameLayout previewBox;           // the live phone preview at the top (gone until a receiver is streaming)
+    private SurfaceView previewView;
+    private Surface previewSurface;           // the preview's surface once the view is ready
+    private int previewW, previewH;
+    private boolean previewExpanded;
+    private TextView previewRec, previewLook; // overlay controls on the preview
     private volatile Dvr dvr;
 
     Dvr dvr() { return dvr; }
@@ -176,6 +186,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(20), dp(12), dp(20), dp(28));
         col.addView(header());
+
+        LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(-1, dp(200));
+        pvLp.topMargin = dp(12);
+        col.addView(buildPreview(), pvLp);
 
         sourceStep = new Step("1", T.s("Video source", "영상 소스"), T.s("Tap to connect the analog receiver (or the phone camera).", "탭해서 아날로그 수신기(또는 폰 카메라)를 연결하세요."), v -> connectSource());
         mrScreen = new MrScreen(this);
@@ -499,6 +513,114 @@ public class MainActivity extends Activity implements Bridge.Listener {
         return g;
     }
 
+    // ---- phone preview: the receiver's live picture on the phone, tap to enlarge. Shown while a receiver streams. ----
+    private View buildPreview() {
+        previewBox = new FrameLayout(this);
+        previewBox.setVisibility(View.GONE);
+        previewBox.setBackground(round(0xFF000000, 16));
+        previewBox.setClipToOutline(true);
+        previewView = new SurfaceView(this);
+        previewBox.addView(previewView, new FrameLayout.LayoutParams(-1, -1));
+        previewView.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(SurfaceHolder h) { }
+            @Override public void surfaceChanged(SurfaceHolder h, int fmt, int w, int ht) {
+                previewSurface = h.getSurface(); previewW = w; previewH = ht; attachPreview();
+            }
+            @Override public void surfaceDestroyed(SurfaceHolder h) {
+                previewSurface = null;
+                UvcSource u = activeUvc;
+                if (u != null) u.clearPreview();
+            }
+        });
+        previewView.setOnClickListener(v -> togglePreviewSize());
+
+        previewRec = chip("●  REC", RED);
+        previewRec.setOnClickListener(v -> {
+            Dvr d = dvr();
+            if (d == null) { tell("Recording starts while sending to the goggles: connect them first.",
+                    "녹화는 고글로 송출하는 동안 돼요. 먼저 고글을 연결하세요."); return; }
+            if (d.recording()) d.stop(); else d.start();
+            updatePreviewOverlay();
+        });
+        previewLook = chip(lookName(), ORANGE);
+        previewLook.setOnClickListener(v -> {
+            int k = (GlScaler.enhance + 1) % 4;
+            GlScaler.enhance = k;
+            prefs.edit().putInt("enhance", k).apply();
+            updatePreviewOverlay();
+        });
+        TextView expand = chip("⤢", TEXT);
+        expand.setOnClickListener(v -> togglePreviewSize());
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setPadding(dp(8), dp(8), dp(8), dp(8));
+        bar.addView(previewRec);
+        LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(dp(8), dp(1));
+        bar.addView(new View(this), g);
+        bar.addView(previewLook);
+        previewBox.addView(bar, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
+
+        FrameLayout.LayoutParams exLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        exLp.setMargins(0, dp(8), dp(8), 0);
+        previewBox.addView(expand, exLp);
+        return previewBox;
+    }
+
+    private TextView chip(String text, int color) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextColor(color);
+        t.setTextSize(13);
+        t.setPadding(dp(14), dp(7), dp(14), dp(7));
+        t.setBackground(round(0xCC000000, 18));
+        t.setGravity(Gravity.CENTER);
+        return t;
+    }
+
+    private String lookName() {
+        switch (GlScaler.enhance) {
+            case 1: return T.s("Clean", "깨끗");
+            case 2: return T.s("Sharp", "선명");
+            case 3: return T.s("Vivid", "생생");
+            default: return T.s("Original", "원본");
+        }
+    }
+
+    private void attachPreview() {
+        UvcSource u = activeUvc;
+        if (u != null && previewSurface != null && previewW > 0) u.setPreview(previewSurface, previewW, previewH);
+    }
+
+    private void updatePreviewOverlay() {
+        if (previewRec != null) {
+            Dvr d = dvr();
+            boolean on = d != null && d.recording();
+            previewRec.setText(on ? "■  STOP" : "●  REC");
+            previewRec.setTextColor(on ? 0xFFFFFFFF : RED);
+        }
+        if (previewLook != null) previewLook.setText(lookName());
+        if (videoCard != null) videoCard.refresh();
+    }
+
+    private void togglePreviewSize() {
+        if (previewBox == null) return;
+        previewExpanded = !previewExpanded;
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) previewBox.getLayoutParams();
+        lp.height = dp(previewExpanded ? 360 : 200);
+        previewBox.setLayoutParams(lp);
+    }
+
+    /** Show or hide the phone preview (called as a receiver source starts or stops). */
+    private void showPreview(boolean on) {
+        runOnUiThread(() -> {
+            if (previewBox == null) return;
+            previewBox.setVisibility(on ? View.VISIBLE : View.GONE);
+            if (on) { updatePreviewOverlay(); attachPreview(); }
+            else { previewExpanded = false; LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) previewBox.getLayoutParams(); lp.height = dp(200); previewBox.setLayoutParams(lp); }
+        });
+    }
+
     private TextView label(String s, int sp, int color) {
         TextView t = new TextView(this);
         t.setText(s);
@@ -594,7 +716,13 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private VideoEncoder.Source newSource() {
         switch (kind) {
             case TEST_PICTURE: return new PatternSource();
-            case RECEIVER: return new UvcSource(this, receiverDevice, mrSession, receiverFormat);
+            case RECEIVER: {
+                UvcSource u = new UvcSource(this, receiverDevice, mrSession, receiverFormat);
+                activeUvc = u;
+                if (previewSurface != null) u.setPreview(previewSurface, previewW, previewH);
+                showPreview(true);
+                return u;
+            }
             case USB_CAMERA: return new CameraSource(this, CameraSource.EXTERNAL, mrSession);
             case FRONT_CAMERA: return new CameraSource(this, CameraSource.FRONT, mrSession);
             default: return new CameraSource(this, CameraSource.BACK, mrSession);
@@ -1480,6 +1608,10 @@ public class MainActivity extends Activity implements Bridge.Listener {
         say(why);
         runOnUiThread(() -> {
             bridge = null;
+            UvcSource u = activeUvc;
+            activeUvc = null;
+            if (u != null) u.clearPreview();
+            showPreview(false);
             Dvr d = dvr;
             dvr = null;
             if (d != null) d.stop();
