@@ -2,6 +2,18 @@
 
 [한국어](README.ko.md) · by **AERORUSH FPV** (Cheonan · Asan FPV drone team)
 
+## 🎉 Latest: v0.18.7 — analog FPV into DJI Goggles 2
+
+**[⬇ Download v0.18.7](https://github.com/devilcg/goggles2-android-bridge/releases/latest)** — a phone + a cheap analog receiver flies an analog drone in **stock DJI Goggles 2**, now with in‑app recording to the gallery, goggle‑fit and picture‑enhance modes.
+
+<a href="docs/media/demo-goggles2-v0.18.7.mp4"><img src="docs/media/demo-goggles2-v0.18.7-poster.jpg" width="440" alt="Analog FPV flying live in DJI Goggles 2 with the in-goggle race overlay (v0.18.7)"></a>
+
+▶ **[Watch the flight (v0.18.7)](docs/media/demo-goggles2-v0.18.7.mp4)** — real analog FPV into DJI Goggles 2, with the in‑goggle MR race overlay.
+
+<img src="docs/media/app-v0.18.7.jpg" width="300" alt="AERORUSH bridge app v0.18.7: analog receiver transmitting at 1280x720, recording to the gallery (Movies/AERORUSH), goggle-fit and picture-enhance (Clean/Sharp/Vivid) controls">
+
+---
+
 **Fly an analog 5.8 GHz drone with DJI Goggles 2.** A phone with a cheap analog receiver (UVC) receives the drone's
 video and sends it into **stock (not rooted) DJI Goggles 2** over USB, through the goggles' own
 **More › DJI Virtual Flight** mode. No computer. **Goggles Integra** uses the same Virtual Flight route and should
