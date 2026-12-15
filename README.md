@@ -19,6 +19,22 @@ video and sends it into **stock (not rooted) DJI Goggles 2** over USB, through t
 **More › DJI Virtual Flight** mode. No computer. **Goggles Integra** uses the same Virtual Flight route and should
 work the same way (not yet tested). Goggles 3 is not supported.
 
+## 🏁 MR Gate — indoor mixed-reality FPV racing
+
+Fly a real race course in your living room. **Stick a few printed markers on the floor or wall** — the drone's analog camera reads them and the app **spawns virtual race gates** in your room, overlaid on the FPV video right inside your goggles. Fly through each gate to score; it's couch‑to‑cockpit practice with no real gates to crash into. 🛋️
+
+<a href="docs/media/demo-mr-gate.mp4"><img src="docs/media/demo-mr-gate-poster.jpg" width="300" alt="MR Gate course menu — Room basic, oval race, slalom, figure-8 courses built from floor markers"></a>
+
+▶ **[Watch the MR Gate courses](docs/media/demo-mr-gate.mp4)**
+
+**How it works**
+
+- 🖨️ Print and place the markers — e.g. four 20 cm markers in a 1.5 m square on the floor
+- 🎥 The analog camera reads the markers → race gates appear in your room, overlaid on the goggles view
+- 🏁 Fly through the gates in order — score, lap times, and a ghost of your best lap to chase
+- 🎮 Ready-made courses: Room basic, oval race, slalom, figure-8, spiral climb, dive, hairpin (Beginner → Hard)
+- ⏱️ Modes: Practice · Race (3·2·1 GO, race friends over Wi-Fi) · Time attack — with 8-bit BGM
+
 > **🚀 Now a second route — SDR direct: no receiver, no capture stick. More ways to fly.** We tested sending analog
 > FPV to DJI Goggles 2 with **just a phone and a cheap Wi-Fi SDR dongle** (RTL8812BU). The phone receives the 5.8 GHz
 > analog video in software and sends it to the goggles over the same Virtual Flight USB route — **no analog receiver,
