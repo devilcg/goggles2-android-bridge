@@ -101,8 +101,13 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private SurfaceView previewView;
     private Surface previewSurface;           // the preview's surface once the view is ready
     private int previewW, previewH;
-    private boolean previewExpanded;
-    private TextView previewRec, previewLook; // overlay controls on the preview
+    private TextView previewRec, previewLook; // overlay controls on the small preview
+    private FrameLayout fsOverlay;            // landscape fullscreen preview, over the whole screen
+    private SurfaceView fsView;
+    private Surface fsSurface;
+    private int fsW, fsH;
+    private boolean fullscreenOpen;
+    private TextView fsRec, fsLook;
     private volatile Dvr dvr;
 
     Dvr dvr() { return dvr; }
@@ -227,6 +232,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
             return WindowInsets.CONSUMED;
         });
         setContentView(scroll);
+        addContentView(buildFullscreen(), new FrameLayout.LayoutParams(-1, -1));
 
         IntentFilter f = new IntentFilter(ACTION_PERMISSION);
         f.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
@@ -532,7 +538,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
                 if (u != null) u.clearPreview();
             }
         });
-        previewView.setOnClickListener(v -> togglePreviewSize());
+        previewView.setOnClickListener(v -> openFullscreen());
 
         previewRec = chip("●  REC", RED);
         previewRec.setOnClickListener(v -> {
@@ -550,7 +556,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
             updatePreviewOverlay();
         });
         TextView expand = chip("⤢", TEXT);
-        expand.setOnClickListener(v -> togglePreviewSize());
+        expand.setOnClickListener(v -> openFullscreen());
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -587,28 +593,21 @@ public class MainActivity extends Activity implements Bridge.Listener {
         }
     }
 
+    /** Point the receiver's preview at the surface now on screen: the fullscreen one when open, else the small one. */
     private void attachPreview() {
         UvcSource u = activeUvc;
-        if (u != null && previewSurface != null && previewW > 0) u.setPreview(previewSurface, previewW, previewH);
+        if (u == null) return;
+        if (fullscreenOpen && fsSurface != null && fsW > 0) u.setPreview(fsSurface, fsW, fsH);
+        else if (previewSurface != null && previewW > 0) u.setPreview(previewSurface, previewW, previewH);
     }
 
     private void updatePreviewOverlay() {
-        if (previewRec != null) {
-            Dvr d = dvr();
-            boolean on = d != null && d.recording();
-            previewRec.setText(on ? "■  STOP" : "●  REC");
-            previewRec.setTextColor(on ? 0xFFFFFFFF : RED);
-        }
+        boolean on = dvr() != null && dvr().recording();
+        if (previewRec != null) { previewRec.setText(on ? "■  STOP" : "●  REC"); previewRec.setTextColor(on ? 0xFFFFFFFF : RED); }
         if (previewLook != null) previewLook.setText(lookName());
+        if (fsRec != null) { fsRec.setText(on ? "■  STOP" : "●  REC"); fsRec.setTextColor(on ? 0xFFFFFFFF : RED); }
+        if (fsLook != null) fsLook.setText(lookName());
         if (videoCard != null) videoCard.refresh();
-    }
-
-    private void togglePreviewSize() {
-        if (previewBox == null) return;
-        previewExpanded = !previewExpanded;
-        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) previewBox.getLayoutParams();
-        lp.height = dp(previewExpanded ? 360 : 200);
-        previewBox.setLayoutParams(lp);
     }
 
     /** Show or hide the phone preview (called as a receiver source starts or stops). */
@@ -617,8 +616,96 @@ public class MainActivity extends Activity implements Bridge.Listener {
             if (previewBox == null) return;
             previewBox.setVisibility(on ? View.VISIBLE : View.GONE);
             if (on) { updatePreviewOverlay(); attachPreview(); }
-            else { previewExpanded = false; LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) previewBox.getLayoutParams(); lp.height = dp(200); previewBox.setLayoutParams(lp); }
+            else if (fullscreenOpen) closeFullscreen();
         });
+    }
+
+    // ---- landscape fullscreen preview ----
+    private View buildFullscreen() {
+        fsOverlay = new FrameLayout(this);
+        fsOverlay.setBackgroundColor(0xFF000000);
+        fsOverlay.setVisibility(View.GONE);
+        fsView = new SurfaceView(this);
+        fsView.setZOrderMediaOverlay(true);   // above the small preview's surface, below the control views
+        fsOverlay.addView(fsView, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        fsView.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override public void surfaceCreated(SurfaceHolder h) { }
+            @Override public void surfaceChanged(SurfaceHolder h, int fmt, int w, int ht) {
+                fsSurface = h.getSurface(); fsW = w; fsH = ht; if (fullscreenOpen) attachPreview();
+            }
+            @Override public void surfaceDestroyed(SurfaceHolder h) { fsSurface = null; }
+        });
+
+        TextView close = chip("✕", TEXT);
+        close.setOnClickListener(v -> closeFullscreen());
+        FrameLayout.LayoutParams clLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        clLp.setMargins(dp(16), dp(16), 0, 0);
+        fsOverlay.addView(close, clLp);
+
+        fsRec = chip("●  REC", RED);
+        fsRec.setOnClickListener(v -> {
+            Dvr d = dvr();
+            if (d == null) { tell("Recording starts while sending to the goggles: connect them first.",
+                    "녹화는 고글로 송출하는 동안 돼요. 먼저 고글을 연결하세요."); return; }
+            if (d.recording()) d.stop(); else d.start();
+            updatePreviewOverlay();
+        });
+        fsLook = chip(lookName(), ORANGE);
+        fsLook.setOnClickListener(v -> {
+            int k = (GlScaler.enhance + 1) % 4;
+            GlScaler.enhance = k; prefs.edit().putInt("enhance", k).apply();
+            updatePreviewOverlay();
+        });
+        TextView gog = chip(T.s("Goggles", "고글"), GREEN);
+        gog.setOnClickListener(v -> toggleGoggles());
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setPadding(dp(16), dp(12), dp(16), dp(16));
+        bar.addView(fsRec); bar.addView(fsGap()); bar.addView(fsLook); bar.addView(fsGap()); bar.addView(gog);
+        fsOverlay.addView(bar, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        return fsOverlay;
+    }
+
+    private View fsGap() {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(10), dp(1)));
+        return v;
+    }
+
+    private void openFullscreen() {
+        if (fsOverlay == null || activeUvc == null) return;
+        fullscreenOpen = true;
+        fsOverlay.setVisibility(View.VISIBLE);
+        fsOverlay.bringToFront();
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        immersive(true);
+        updatePreviewOverlay();
+        attachPreview();
+    }
+
+    private void closeFullscreen() {
+        fullscreenOpen = false;
+        if (fsOverlay != null) fsOverlay.setVisibility(View.GONE);
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        immersive(false);
+        attachPreview();   // back to the small preview
+    }
+
+    private void immersive(boolean on) {
+        android.view.WindowInsetsController c = getWindow().getInsetsController();
+        if (c == null) return;
+        if (on) {
+            c.hide(WindowInsets.Type.systemBars());
+            c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        } else {
+            c.show(WindowInsets.Type.systemBars());
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (fullscreenOpen) { closeFullscreen(); return; }
+        super.onBackPressed();
     }
 
     private TextView label(String s, int sp, int color) {
