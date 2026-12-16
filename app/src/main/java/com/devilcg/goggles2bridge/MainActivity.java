@@ -61,14 +61,15 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private static final String ACTION_PERMISSION = "com.devilcg.goggles2bridge.USB_PERMISSION";
     private static final int FPS = 60;
     private static final int REQ_CAMERA_SOURCE = 1;
+    private static final int REQ_SCREEN = 2;
 
     // AERORUSH FPV orange on near-black, like the club logo
     private static final int BG = 0xFF0E0E10, CARD = 0xFF18181C, CARD2 = 0xFF24242A, TEXT = 0xFFF4F2EF,
             MUTED = 0xFF8F8C95, ORANGE = 0xFFF08E45, GREEN = 0xFF3DDC97, YELLOW = 0xFFFFD54F, RED = 0xFFFF5C6C;
 
     /** Picture override in the developer panel. AUTO: receiver if plugged in, else the back camera. */
-    private static final int AUTO = 0, TEST = 1, BACK = 2, FRONT = 3;
-    private static final String[] PICTURES = {"Auto", "Test", "Back cam", "Front cam"};
+    private static final int AUTO = 0, TEST = 1, BACK = 2, FRONT = 3, SCREEN = 4;
+    private static final String[] PICTURES = {"Auto", "Test", "Back cam", "Front cam", "Screen"};
     private static final String[] SIZES = {"720p", "1080p", "540p test", "480p test"};
     /** Sent picture sizes, same order as SIZES. 540p and 480p: smaller frames encode and decode faster, but whether
      *  Goggles 2 shows them is not known yet; if the goggles stay black, go back to 720p. */
@@ -82,7 +83,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private static final double[] LENS_DEG = {0, 70, 100, 130};
 
     /** What the source step settled on. */
-    private enum Kind { NONE, RECEIVER, USB_CAMERA, BACK_CAMERA, FRONT_CAMERA, TEST_PICTURE }
+    private enum Kind { NONE, RECEIVER, USB_CAMERA, BACK_CAMERA, FRONT_CAMERA, TEST_PICTURE, SCREEN }
 
     private UsbManager usb;
     private SharedPreferences prefs;
@@ -109,6 +110,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private boolean fullscreenOpen;
     private TextView fsRec, fsLook;
     private volatile Dvr dvr;
+    private android.media.projection.MediaProjection screenProjection;   // held across encoder restarts (one grant)
 
     Dvr dvr() { return dvr; }
     private String mrCourse;            // null: MR gates off
@@ -365,6 +367,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
             picture = i;
             prefs.edit().putInt("picture", i).apply();
             kind = Kind.NONE;
+            if (i != SCREEN) releaseScreen();   // free the screen-capture grant when switching to another source
             sourceStep.set(Step.IDLE, T.s("Video source", "영상 소스"), T.s("Tap to connect.", "탭해서 연결하세요."));
         });
         c.addView(picturePicker, gap(8));
@@ -765,6 +768,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private void connectSource() {
         if (bridge != null) return;                      // stop first to change the source
         if (picture == TEST) { sourceReady(Kind.TEST_PICTURE, T.s("Test picture", "테스트 화면"), T.s("Moving bar and the latency clock.", "움직이는 막대와 지연 시계.")); return; }
+        if (picture == SCREEN) { requestScreen(); return; }   // mirror the phone's own screen (no receiver, no camera)
         if (needCamera()) return;
         if (picture == BACK) { sourceReady(Kind.BACK_CAMERA, T.s("Phone back camera", "폰 후면 카메라"), T.s("Chosen in the developer panel.", "개발자 패널에서 선택함.")); return; }
         if (picture == FRONT) { sourceReady(Kind.FRONT_CAMERA, T.s("Phone front camera", "폰 전면 카메라"), T.s("Chosen in the developer panel.", "개발자 패널에서 선택함.")); return; }
@@ -803,6 +807,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private VideoEncoder.Source newSource() {
         switch (kind) {
             case TEST_PICTURE: return new PatternSource();
+            case SCREEN: return new ScreenSource(screenProjection, getResources().getDisplayMetrics().densityDpi);
             case RECEIVER: {
                 UvcSource u = new UvcSource(this, receiverDevice, mrSession, receiverFormat);
                 activeUvc = u;
@@ -823,6 +828,74 @@ public class MainActivity extends Activity implements Bridge.Listener {
             startAfterSource = false;
             sourceStep.set(Step.ERROR, T.s("Video source", "영상 소스"), T.s("Camera permission is needed for cameras and receivers.", "카메라와 수신기를 쓰려면 카메라 권한이 필요해요."));
         }
+    }
+
+    // ---------------------------------------------------------------- screen mirror (MediaProjection)
+
+    /** Mirror the phone's own screen. Asks for screen-capture consent once; the projection is then kept until the
+     *  source changes or the session ends. */
+    private void requestScreen() {
+        if (screenProjection != null) {
+            sourceReady(Kind.SCREEN, T.s("Phone screen", "폰 화면"), T.s("Mirroring the phone screen.", "폰 화면을 미러링해요."));
+            return;
+        }
+        android.media.projection.MediaProjectionManager m =
+                (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        sourceStep.set(Step.BUSY, T.s("Video source", "영상 소스"), T.s("Allow screen capture…", "화면 캡처를 허용해 주세요…"));
+        try {
+            startActivityForResult(m.createScreenCaptureIntent(), REQ_SCREEN);
+        } catch (RuntimeException e) {
+            startAfterSource = false;
+            sourceStep.set(Step.ERROR, T.s("Video source", "영상 소스"), T.s("Screen capture is not available on this phone.", "이 폰에서는 화면 캡처를 쓸 수 없어요."));
+        }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_SCREEN) return;
+        if (res != RESULT_OK || data == null) {
+            startAfterSource = false;
+            sourceStep.set(Step.ERROR, T.s("Video source", "영상 소스"), T.s("Screen capture was not allowed. Tap to try again.", "화면 캡처가 허용되지 않았어요. 탭해서 다시 시도하세요."));
+            return;
+        }
+        // Android 14+: the mediaProjection foreground service must be running before getMediaProjection(). Start it,
+        // then finish setting up the projection once it is foreground (correct order, no race).
+        final int resCode = res;
+        final Intent resData = data;
+        ProjectionService.start(this, () -> startScreenProjection(resCode, resData));
+    }
+
+    private void startScreenProjection(int resCode, Intent data) {
+        try {
+            android.media.projection.MediaProjectionManager m =
+                    (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+            screenProjection = m.getMediaProjection(resCode, data);
+            if (screenProjection == null) throw new IllegalStateException("no projection token");
+            // Android 14+ needs a callback registered before createVirtualDisplay. onStop: the user revoked capture.
+            screenProjection.registerCallback(new android.media.projection.MediaProjection.Callback() {
+                @Override public void onStop() {
+                    runOnUiThread(() -> {
+                        if (bridge != null) bridge.stop();   // stopped() releases the rest
+                        else releaseScreen();
+                    });
+                }
+            }, new android.os.Handler(getMainLooper()));
+            sourceReady(Kind.SCREEN, T.s("Phone screen", "폰 화면"), T.s("Mirroring the phone screen.", "폰 화면을 미러링해요."));
+        } catch (RuntimeException e) {
+            releaseScreen();
+            startAfterSource = false;
+            sourceStep.set(Step.ERROR, T.s("Video source", "영상 소스"),
+                    T.s("Could not start screen capture: ", "화면 캡처를 시작하지 못했어요: ") + e.getMessage());
+        }
+    }
+
+    /** Stops and forgets the screen projection and its foreground service. Safe to call when there is none. */
+    private void releaseScreen() {
+        if (screenProjection != null) {
+            try { screenProjection.stop(); } catch (RuntimeException ignored) { }
+            screenProjection = null;
+        }
+        ProjectionService.stop(this);
     }
 
     // ---------------------------------------------------------------- MR gates
@@ -1705,6 +1778,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
             videoCard.refresh();
             if (mrSession != null) mrSession.release();
             releaseMulticast();
+            releaseScreen();              // free screen capture + its service if this was a screen-mirror session
             mrSession = null;
             lockPickers(false);
             showMr();
@@ -1715,6 +1789,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     @Override protected void onDestroy() {
         if (bridge != null) bridge.stop();
+        releaseScreen();
         unregisterReceiver(receiver);
         super.onDestroy();
     }
