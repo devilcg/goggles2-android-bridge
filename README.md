@@ -2,9 +2,13 @@
 
 [한국어](README.ko.md) · by **AERORUSH FPV** (Cheonan · Asan FPV drone team)
 
-## 🎉 Latest: v0.18.7 — analog FPV into DJI Goggles 2
+## 🎉 Latest: v0.21.0 — a video-in for DJI Goggles 2
 
-**[⬇ Download v0.18.7](https://github.com/devilcg/goggles2-android-bridge/releases/latest)** — a phone + a cheap analog receiver flies an analog drone in **stock DJI Goggles 2**, now with in‑app recording to the gallery, goggle‑fit and picture‑enhance modes.
+**[⬇ Download v0.21.0](https://github.com/devilcg/goggles2-android-bridge/releases/latest)** — pick a video source at the top and send it into **stock (not rooted) DJI Goggles 2**:
+
+- **📡 Analog FPV** — a phone + a cheap analog receiver (UVC) flies an analog 5.8 GHz drone, with in-app DVR, goggle-fit / picture-enhance, and the MR Gate racing overlay.
+- **📱 Phone-screen mirror** — mirror the phone's own screen into the goggles: **fly a phone sim with no analog gear at all**, just one USB-C cable. Follows screen rotation. ✅ Confirmed flying **FreeRider with a RadioMaster GX12 over Bluetooth**.
+- Also the **phone camera**, a **test picture**, and a **PC/console screen** via an HDMI-to-USB (UVC) capture dongle.
 
 <a href="docs/media/demo-goggles2-v0.18.7.mp4"><img src="docs/media/demo-goggles2-v0.18.7-poster.jpg" width="440" alt="Analog FPV flying live in DJI Goggles 2 with the in-goggle race overlay (v0.18.7)"></a>
 
@@ -14,10 +18,12 @@
 
 ---
 
-**Fly an analog 5.8 GHz drone with DJI Goggles 2.** A phone with a cheap analog receiver (UVC) receives the drone's
-video and sends it into **stock (not rooted) DJI Goggles 2** over USB, through the goggles' own
-**More › DJI Virtual Flight** mode. No computer. **Goggles Integra** uses the same Virtual Flight route and should
-work the same way (not yet tested). Goggles 3 is not supported.
+**Get a picture into stock (not rooted) DJI Goggles 2 — from a phone.** The app sends video into the goggles over USB
+through their own **More › DJI Virtual Flight** mode, turning the goggles into a general **video-in** display. Pick the
+source at the top of the app: an **analog 5.8 GHz receiver (UVC)**, the **phone's own screen** (fly a phone sim), the
+**phone camera**, or a **PC/console screen** through an HDMI-to-USB (UVC) capture dongle. No computer needed.
+**Goggles Integra** uses the same Virtual Flight route and should work the same way (not yet tested). Goggles 3 is not
+supported.
 
 ## 🏁 MR Gate — indoor mixed-reality FPV racing
 
