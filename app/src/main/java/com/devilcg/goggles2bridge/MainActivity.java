@@ -807,7 +807,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
     private VideoEncoder.Source newSource() {
         switch (kind) {
             case TEST_PICTURE: return new PatternSource();
-            case SCREEN: return new ScreenSource(screenProjection, getResources().getDisplayMetrics().densityDpi);
+            case SCREEN: return new ScreenSource(screenProjection, getApplicationContext());
             case RECEIVER: {
                 UvcSource u = new UvcSource(this, receiverDevice, mrSession, receiverFormat);
                 activeUvc = u;

@@ -33,6 +33,9 @@ final class GlScaler {
     static volatile int enhance;
     /** No picture: the stream stopped, or the receiver shows a flat screen (lost video). Read by the app. */
     static volatile boolean signalLost;
+    /** Draw "NO SIGNAL" snow when frames stop (true for a live source). Off for screen mirror: a still screen
+     *  simply sends no frames, and that is not a lost signal. */
+    volatile boolean idleSnow = true;
 
     private static final String NOISE_FS =
             "precision mediump float; uniform float uT;\n"
@@ -57,7 +60,7 @@ final class GlScaler {
     private final Runnable watchdog = new Runnable() {
         @Override public void run() {
             if (texture == null) return;
-            if (System.nanoTime() - lastFrameNs > 500_000_000L) {   // the stream stopped: keep the goggles fed with snow
+            if (idleSnow && System.nanoTime() - lastFrameNs > 500_000_000L) {   // the stream stopped: keep the goggles fed with snow
                 signalLost = true;
                 drawNoSignal();
             }
