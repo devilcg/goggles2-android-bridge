@@ -69,7 +69,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
 
     /** Picture override in the developer panel. AUTO: receiver if plugged in, else the back camera. */
     private static final int AUTO = 0, TEST = 1, BACK = 2, FRONT = 3, SCREEN = 4;
-    private static final String[] PICTURES = {"Auto", "Test", "Back cam", "Front cam", "Screen"};
+    private static final String[] PICTURES = {"Auto", "Test", "Rear", "Front", "Screen"};
     private static final String[] SIZES = {"720p", "1080p", "540p test", "480p test"};
     /** Sent picture sizes, same order as SIZES. 540p and 480p: smaller frames encode and decode faster, but whether
      *  Goggles 2 shows them is not known yet; if the goggles stay black, go back to 720p. */
@@ -202,6 +202,7 @@ public class MainActivity extends Activity implements Bridge.Listener {
         mrScreen = new MrScreen(this);
         gogglesStep = new Step("2", T.s("Goggles", "고글"), T.s("Tap to connect. Open More › DJI Virtual Flight on the goggles first.", "탭해서 연결. 먼저 고글에서 더보기 › DJI Virtual Flight를 여세요."), v -> toggleGoggles());
         col.addView(sourceStep.view, gap(20));
+        col.addView(sourcePicker(), gap(10));
         col.addView(mrScreen.card(), gap(12));
         col.addView(gogglesStep.view, gap(12));
         videoCard = new VideoCard(this);
@@ -359,10 +360,12 @@ public class MainActivity extends Activity implements Bridge.Listener {
         return card(c);
     }
 
-    private View pickers() {
+    /** Source selector at the top, right under the Video source step: Auto / Test / Rear / Front / Screen.
+     *  Single control (the dev panel no longer duplicates it), so there is nothing to keep in sync. */
+    private View sourcePicker() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.addView(caps("Picture"));
+        c.addView(caps(T.s("Source", "소스")));
         picturePicker = segmented(PICTURES, pictureTabs, picture, i -> {
             picture = i;
             prefs.edit().putInt("picture", i).apply();
@@ -371,7 +374,13 @@ public class MainActivity extends Activity implements Bridge.Listener {
             sourceStep.set(Step.IDLE, T.s("Video source", "영상 소스"), T.s("Tap to connect.", "탭해서 연결하세요."));
         });
         c.addView(picturePicker, gap(8));
-        c.addView(caps("Resolution"), gap(14));
+        return card(c);
+    }
+
+    private View pickers() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.addView(caps("Resolution"));
         sizePicker = segmented(SIZES, sizeTabs, size, i -> {
             size = i;
             prefs.edit().putInt("size", size).apply();
